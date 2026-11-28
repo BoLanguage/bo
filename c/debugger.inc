@@ -19,6 +19,7 @@ static struct {
     Val *programs; /* the forms of each source line, as one program per line */
     int *lines;
     size_t nprograms, next, root_mark, saved_base, saved_len;
+    Stack *saved_data;
     const char *saved_source;
     long steps;
 } dbg;
@@ -98,9 +99,10 @@ static const char *stack_origin(Machine *m, Stack *s) {
    changed goes back to the library's definitions, with what library files loaded later added to
    it; library and kernel stacks are untouched. */
 void debug_clear_stacks(Machine *m) {
-    m->data.len = 0;
+    m->root->len = 0;
     for (size_t b = 0; b < m->tcap; b++)
         for (Stack *s = m->table[b]; s; s = s->chain) {
+            if (s == m->root) continue;
             const char *origin = stack_origin(m, s);
             if (strcmp(origin, "user") && strcmp(origin, "shadows")) continue;
             BaselineEntry *entry = baseline_find(s);
@@ -188,7 +190,7 @@ static void json_item(Buf *o, Val v, size_t max) {
 
 /* the name of a stack (empty for the default stack), as malloc'd text */
 static char *stack_name(Machine *m, Stack *s) {
-    if (s == &m->data) return strdup("");
+    if (s == m->root) return strdup("");
     Buf b = {0};
     List *key = as_list(s->key);
     render(&b, key->len ? key->items[0] : s->key);
@@ -204,7 +206,7 @@ static void json_stack(Buf *o, Machine *m, Stack *s, const char *name, const cha
     buf_str(o, ",\"depth\":");
     json_num(o, (double)s->len);
     buf_str(o, s->locked ? ",\"locked\":true" : ",\"locked\":false");
-    BaselineEntry *b = s == &m->data ? NULL : baseline_find(s);
+    BaselineEntry *b = s == m->root ? NULL : baseline_find(s);
     if (b) {
         buf_str(o, ",\"baseDepth\":");
         json_num(o, as_list(b->items)->len);
@@ -335,7 +337,8 @@ const char *debug_state_json(Machine *m, long max_items, size_t max_chars) {
     size_t nshown = 0, library = 0, kernel = 0, empty = 0;
     for (size_t b = 0; b < m->tcap; b++)
         for (Stack *s = m->table[b]; s; s = s->chain) {
-            if (!s->exists || stack_is_private(s)) continue; /* LEXICON leaves them out too */
+            /* LEXICON leaves private ones out too; the root is listed as the default stack */
+            if (!s->exists || stack_is_private(s) || s == m->root) continue;
             const char *origin = stack_origin(m, s);
             if (!strcmp(origin, "library")) library++;
             else if (!strcmp(origin, "kernel")) kernel++;
@@ -345,7 +348,7 @@ const char *debug_state_json(Machine *m, long max_items, size_t max_chars) {
     qsort(shown, nshown, sizeof *shown, listed_cmp);
 
     buf_str(&o, ",\"stacks\":[");
-    json_stack(&o, m, &m->data, "", "default", 1, max_items, max_chars);
+    json_stack(&o, m, m->root, "", "default", 1, max_items, max_chars);
     for (size_t i = 0; i < nshown; i++) {
         buf_str(&o, ",");
         json_stack(&o, m, shown[i].stack, shown[i].name, shown[i].origin, 1, max_items, max_chars);
@@ -380,7 +383,7 @@ const char *debug_stacks_json(Machine *m, const char *filter, int include_empty)
     size_t n = 0;
     for (size_t b = 0; b < m->tcap; b++)
         for (Stack *s = m->table[b]; s; s = s->chain) {
-            if (!s->exists || stack_is_private(s)) continue;
+            if (!s->exists || stack_is_private(s) || s == m->root) continue;
             const char *origin = stack_origin(m, s);
             if (!include_empty && !strcmp(origin, "empty")) continue;
             char *name = stack_name(m, s);
@@ -404,7 +407,7 @@ const char *debug_stacks_json(Machine *m, const char *filter, int include_empty)
 /* One stack by op name ("" for the default stack), with its top `max_items` items. */
 const char *debug_stack_json(Machine *m, const char *name, long max_items, size_t max_chars) {
     Buf o = {0};
-    Stack *s = &m->data;
+    Stack *s = m->root;
     if (*name) {
         Val op = from_op(as_list(str_list(name)));
         s = stack_lookup(m, list_of1(op), 0);
@@ -413,7 +416,7 @@ const char *debug_stack_json(Machine *m, const char *name, long max_items, size_
         buf_str(&o, "null");
         return finish_json(&o);
     }
-    json_stack(&o, m, s, name, s == &m->data ? "default" : stack_origin(m, s), 1, max_items, max_chars);
+    json_stack(&o, m, s, name, s == m->root ? "default" : stack_origin(m, s), 1, max_items, max_chars);
     return finish_json(&o);
 }
 
@@ -452,6 +455,7 @@ static int debug_counts(Machine *m, Instr *ins) {
 static int debug_finish(Machine *m, int state) {
     dbg.last_line = m->line; /* the failing or last line, still reported once the program ended */
     m->ctl_len = dbg.saved_len;
+    m->data = dbg.saved_data;
     m->base = dbg.saved_base;
     m->nroots = dbg.root_mark;
     m->source = dbg.saved_source;
@@ -522,6 +526,7 @@ static int debug_begin_as(Machine *m, const char *text, int flags, const char *s
     }
     dbg.saved_base = m->base;
     dbg.saved_len = m->ctl_len;
+    dbg.saved_data = m->data;
     dbg.saved_source = m->source;
     dbg.saved_line = m->line;
     dbg.root_mark = m->nroots;
@@ -719,12 +724,12 @@ const char *debug_where(Machine *m) {
         }
     }
     buf_str(&o, "\n  stack:");
-    size_t from = m->data.len > 10 ? m->data.len - 10 : 0;
+    size_t from = m->data->len > 10 ? m->data->len - 10 : 0;
     if (from) buf_str(&o, " \xe2\x80\xa6");
-    if (m->data.len == 0) buf_str(&o, " (empty)");
-    for (size_t i = from; i < m->data.len; i++) {
+    if (m->data->len == 0) buf_str(&o, " (empty)");
+    for (size_t i = from; i < m->data->len; i++) {
         buf_str(&o, " ");
-        render_short(&o, m->data.items[i], 60);
+        render_short(&o, m->data->items[i], 60);
     }
     buf_str(&o, "\n  step: ");
     if (top) {

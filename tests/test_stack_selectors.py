@@ -114,6 +114,7 @@ class StackSelectors(unittest.TestCase):
         self.assertGreater(len(names), 55)
         self.assertIn("PUSH", names)
         self.assertIn("DIAGNOSTICS", names)
+        self.assertIn("ROOT", names)
         self.assertEqual(names, sorted(names))
         machine = self.run_both("() LEXICON len ((PUSH)) () LEXICON in")
         self.assertEqual(machine.data[1], 1)
@@ -208,6 +209,50 @@ class StackSelectors(unittest.TestCase):
             library=False,
         )
         self.assertEqual(machine.data, [0, 0, 0, 1, 1, 0])
+
+    def test_apply_runs_a_list_with_the_selected_stack_as_the_current_stack(self):
+        machine = self.run_both(
+            "(1 2 3) (X) PUSH (X) APPLY (X) SNAPSHOT (1 2 +) (Y) PUSH (Y) APPLY (Y) SNAPSHOT"
+        )
+        self.assertEqual(machine.data, [[1, 2, 3], [3]])
+
+    def test_root_is_the_top_level_stack_and_reachable_from_a_context(self):
+        machine = self.run_both(
+            "100 (5 (ROOT) PUSH 7 dup *) (X) PUSH (X) APPLY (X) SNAPSHOT "
+            "(ROOT) DEPTH (ROOT) EXISTS (ROOT) LOCKED"
+        )
+        self.assertEqual(machine.data, [100, 5, [49], 3, 1, 0])
+
+    def test_an_error_gives_back_the_stack_current_where_it_is_caught(self):
+        machine = self.run_both(
+            "((1 0 /) (drop 42) catch) (X) PUSH (X) APPLY (X) SNAPSHOT (X) CLEAR "
+            "9 ((1 0 /) (X) PUSH (X) APPLY) (drop 43) catch (X) SNAPSHOT"
+        )
+        self.assertEqual(machine.data, [[1, 0, 42], 9, 43, [1, 0]])
+
+    def test_the_root_and_a_current_stack_cannot_be_deleted_or_locked(self):
+        machine = self.run_both(
+            "((X) DELETE) (X) PUSH ((X) APPLY) (unconsl apply swap drop) catch "
+            "((X) LOCK) (X) PUSH ((X) APPLY) (unconsl apply swap drop) catch "
+            "((ROOT) DELETE) (unconsl apply swap drop) catch "
+            "((ROOT) LOCK) (unconsl apply swap drop) catch"
+        )
+        self.assertEqual(machine.data, [[Op("Permission-Error")]] * 4)
+
+    def test_tail_calls_between_contexts_run_in_constant_control_space(self):
+        machine = self.run_both(
+            "((dup 0 >) (1 - (Y) PUSH (pong) TOP (Y) PUSH (Y) APPLY) () ifte) (ping) PUSH "
+            "((dup 0 >) (1 - (X) PUSH (ping) TOP (X) PUSH (X) APPLY) () ifte) (pong) PUSH "
+            "5001 (X) PUSH (ping) TOP (X) PUSH (X) APPLY (X) SNAPSHOT (Y) SNAPSHOT"
+        )
+        self.assertEqual(machine.data, [[], [0]])
+
+    def test_a_definition_changed_through_the_current_stack_is_seen_afterwards(self):
+        machine = self.run_both(
+            "((() SUB) (7 2 +) (Y) PUSH (Y) APPLY) (+) PUSH (+) APPLY (Y) SNAPSHOT "
+            "8 3 + (+) POP drop 8 3 +"
+        )
+        self.assertEqual(machine.data, [[5], 5, 11])
 
     def test_names_with_comment_delimiters_are_rejected(self):
         machine = self.run_both('("a;b" selector) () catch')

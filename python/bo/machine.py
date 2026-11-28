@@ -29,6 +29,8 @@ from .values import (
 
 OP_EXCEPTION_KEY = canon([Op("EXCEPTION")])
 OP_DIAGNOSTICS_KEY = canon([Op("DIAGNOSTICS")])
+ROOT_NAME = "ROOT"
+ROOT_KEY = canon([Op(ROOT_NAME)])
 
 
 def _owned_by(key, owner):
@@ -59,6 +61,19 @@ class _LambdaFrame:
 
     def __call__(self):
         pass
+
+
+class _ContextFrame:
+    """Control-stack marker left by a control primitive run on a named stack: the stack that was
+    current before, which becomes current again when the programs end or an error unwinds them."""
+
+    __slots__ = ("machine", "saved", "saved_key")
+
+    def __init__(self, machine, saved, saved_key):
+        self.machine, self.saved, self.saved_key = machine, saved, saved_key
+
+    def __call__(self):
+        self.machine._leave(self)
 
 
 class _Site:
@@ -112,7 +127,8 @@ def _parallel_apply(item, program):
     worker.owners = dict(base.owners)
     worker.private_ops = base.private_ops
     worker._include_roots = list(base._include_roots)
-    worker.data = [item]
+    worker.data = worker.stacks[ROOT_KEY] = [item]
+    worker._current = ROOT_KEY
 
     marker = object()
     attempt = [program, [], Op("APPLY")]
@@ -135,8 +151,12 @@ def _parallel_apply(item, program):
 
 class Machine:
     def __init__(self):
-        self.data = []
-        self.stacks = {}
+        self.data = []  # the current stack, which `()` selects: the root stack outside any context
+        self.stacks = {ROOT_KEY: self.data}
+        self._current = ROOT_KEY  # key of the current stack
+        self._caller = None  # while a selector primitive runs: the stack that was current
+        self._selector = None  # while a selector primitive runs: its selector
+        self._entered = False  # the running primitive made its selected stack current
         self.locked = set()
         self.op_natives = {}
         self.control = []
@@ -176,6 +196,7 @@ class Machine:
     def run(self, program):
         """Run a program (a list of values) on a fresh control stack."""
         saved = self.control
+        saved_data, saved_current = self.data, self._current
         self._suspended.append(saved)
         self.control = [[self._compile(program), 0, program, None]]
         try:
@@ -183,6 +204,8 @@ class Machine:
         finally:
             self.control = saved
             self._suspended.pop()
+            # an abort or an error caught by an enclosing run may leave a context
+            self.data, self._current = saved_data, saved_current
 
     def _compile(self, lst):
         """Compile ops to named call sites and retain other values as literals."""
@@ -243,12 +266,13 @@ class Machine:
                 else:
                     ctl.pop()
                     if top.stage == "error-cleanup":
-                        data.append(top.error)
+                        self.data.append(top.error)
                         self._enter(top.programs[2])
                 continue
             if type(top) is not list:
                 ctl.pop()
                 top()
+                data = self.data
                 continue
             instrs, i = top[0], top[1]
             if i >= len(instrs):
@@ -262,6 +286,7 @@ class Machine:
                     self._enter(stack[-1], instr.name)
                 elif instr.native is not None:
                     self._call_native(*instr.native)
+                    data = self.data
                 else:
                     raise BoError("Existence-Error", [[instr.name]], "EXECUTE")
             else:
@@ -318,8 +343,13 @@ class Machine:
         if key is not None and key in self.locked and (arity or name in ("CLEAR", "DELETE")):
             raise BoError("Permission-Error", [selector], name)
         selected = self.data
+        # the selected stack is current while the primitive runs; INCLUDE runs nested programs
+        outer = self._selected, self._selector, self._caller, self._entered
         self.data = stack
         self._selected = key
+        self._selector = selector
+        self._caller = selected
+        self._entered = False
         try:
             if len(stack) < arity:
                 raise BoError("Stack-Error", where=name)
@@ -336,11 +366,47 @@ class Machine:
         except BoError:
             raise
         finally:
-            self.data = selected
-            self._selected = None
+            if not self._entered:
+                self.data = selected
+            self._selected, self._selector, self._caller, self._entered = outer
             if key is not None and name not in ("LOCK", "UNLOCK"):
                 # the operation may have moved items around: who pushed them is no longer known
                 self._owners.pop(key, None)
+
+    def _enter_context(self):
+        """Make the selected stack of the running control primitive current for the programs it
+        schedules next; the stack that was current comes back when they end. A tail call reuses the
+        marker of its caller, whose stack is the one to come back to."""
+        caller = self._caller
+        if caller is None or caller is self.data:
+            return
+        self._trim()
+        control = self.control
+        if control and type(control[-1]) is _ContextFrame:
+            self._owners.pop(self._current, None)
+        else:
+            control.append(_ContextFrame(self, caller, self._current))
+        self._current = self._selected
+        self._entered = True
+
+    def _leave(self, frame):
+        # items pushed through () were not recorded, so who pushed them is no longer known
+        self._owners.pop(self._current, None)
+        self.data, self._current = frame.saved, frame.saved_key
+
+    def _unwind(self, removed):
+        """Restore the stack that was current below the control frames an error removed."""
+        for frame in reversed(removed):
+            if type(frame) is _ContextFrame:
+                self._leave(frame)
+
+    def _is_context(self, key):
+        """Whether the stack of key is the root, the current stack or one a context will return to."""
+        stack = self.stacks.get(key)
+        if key == ROOT_KEY or key == self._current or (stack is not None and stack is self._caller):
+            return True
+        return any(type(frame) is _ContextFrame and frame.saved_key == key
+                   for control in (self.control, *self._suspended) for frame in control)
 
     # ------------------------------------------------------------------ errors
 
@@ -356,31 +422,33 @@ class Machine:
         self._dispatch_error(error_list)
 
     def _dispatch_error(self, error_list):
-        self.data.append(error_list)
         for depth in range(len(self.control) - 1, -1, -1):
             frame = self.control[depth]
             if isinstance(frame, _CallFrame) and frame.stage == "body":
                 removed = self.control[depth + 1:]
                 del self.control[depth + 1:]
+                self._unwind(removed)
                 if self._end_handler in removed:
                     self.handling = False
-                frame.error = self.data.pop()
+                frame.error = error_list
                 frame.stage = "error-cleanup"
                 self._enter(frame.programs[3])
                 return
             if isinstance(frame, _CatchFrame):
                 removed = self.control[depth:]
                 del self.control[depth:]
+                self._unwind(removed)
                 if self._end_handler in removed:
                     self.handling = False
+                self.data.append(error_list)
                 self._enter(frame.handler)
                 return
         if any(self._catches(control) for control in self._suspended):
             # an enclosing run (this one is an INCLUDE nested in it) will catch the error
             if self._end_handler in self.control:
                 self.handling = False
-            self.data.pop()
             raise BoRethrow(error_list)
+        self.data.append(error_list)
         handler = self.stacks.get(self._exception_key)
         if self.handling or not handler:
             self._default_handler(error_list)
@@ -448,7 +516,8 @@ class Machine:
                 tags[:] = [tag for _, tag in kept]
         for key in [key for key, owner in self._creators.items() if owner == file]:
             stack = self.stacks.get(key)
-            if stack is not None and not stack and key not in self.locked:
+            if (stack is not None and not stack and key not in self.locked and stack is not self.data
+                    and not self._is_context(key)):
                 del self.stacks[key]
                 del self._creators[key]
                 self._owners.pop(key, None)
@@ -521,7 +590,7 @@ class Machine:
         """Return the default stack and nonempty named stacks for host-side presentation."""
         named = {}
         for key, stack in self.stacks.items():
-            if not stack:
+            if not stack or key == ROOT_KEY:
                 continue
             name = self._stack_name(key)
             if name is not None:
@@ -689,7 +758,7 @@ class Machine:
         stack, key = self._ref(b, create=True)
         self._check_unlocked(b, key)
         stack.append(a)
-        if self.cur_file and key is not None:
+        if self.cur_file and key is not None and key != ROOT_KEY:
             tags = self._owners.setdefault(key, [])
             at = len(stack) - 1
             del tags[at:]
@@ -735,9 +804,10 @@ class Machine:
         return [[[Op(name)] for name in names]]
 
     def n_delete(self):
-        # the data stack cannot be deleted; a locked stack, primitives included, was refused by the call
-        if self._selected is None:
-            raise BoError("Permission-Error", [[]])
+        # the current stack, the root and a stack a context returns to cannot be deleted; a locked
+        # stack, primitives included, was refused by the call
+        if self._selected is None or self._is_context(self._selected):
+            raise BoError("Permission-Error", [[] if self._selected is None else self._selector])
         self.stacks.pop(self._selected, None)
 
     def n_clr(self):
@@ -746,8 +816,8 @@ class Machine:
         self.data.clear()
 
     def n_lock(self):
-        if self._selected is None:
-            raise BoError("Permission-Error", [[]])
+        if self._selected is None or self._is_context(self._selected):
+            raise BoError("Permission-Error", [[] if self._selected is None else self._selector])
         if self._selected not in self.locked:
             if self.cur_file:
                 self._locked_by[self._selected] = self.cur_file
@@ -803,6 +873,7 @@ class Machine:
     def n_apply(self, lst):
         if not isinstance(lst, list):
             raise BoError("Type-Error", [lst])
+        self._enter_context()
         self._enter(lst)
 
     def _label(self, ref):
@@ -854,6 +925,7 @@ class Machine:
                 raise BoError("Type-Error", [truth], "IFTE")
             self._enter(then if truth > 0 else otherwise)
 
+        self._enter_context()
         self._trim()
         self.control.append(branch)
         self.control.append(self._frame(cond))
@@ -878,6 +950,7 @@ class Machine:
             self.control.append(test)
             self._enter(cond)
 
+        self._enter_context()
         self._trim()
         again()
 
@@ -1498,6 +1571,7 @@ class Machine:
         for block in (attempt, handler):
             if not isinstance(block, list):
                 raise BoError("Type-Error", [block])
+        self._enter_context()
         self._trim()
         self.control.append(_CatchFrame(handler))
         self.control.append(self._frame(attempt))
@@ -1507,6 +1581,7 @@ class Machine:
         for program in programs:
             if not isinstance(program, list):
                 raise BoError("Type-Error", [program])
+        self._enter_context()
         self._trim()
         self.control.append(_CallFrame(programs))
         self._enter(setup)

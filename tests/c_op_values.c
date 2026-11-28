@@ -9,14 +9,14 @@ static void run(Machine *m, const char *code) {
 
 static void check_equal(Machine *m, Val a, Val b, int equal) {
     for (int i = 0; i < 120; i++) {
-        m->data.items[0] = a;
-        m->data.items[1] = b;
-        m->data.len = 2;
+        m->data->items[0] = a;
+        m->data->items[1] = b;
+        m->data->len = 2;
         run(m, "OP-EQ");
-        assert(m->data.len == 3 && as_num(m->data.items[2]) == equal);
-        m->data.len = 2;
+        assert(m->data->len == 3 && as_num(m->data->items[2]) == equal);
+        m->data->len = 2;
         run(m, "OP-NE");
-        assert(m->data.len == 3 && as_num(m->data.items[2]) == !equal);
+        assert(m->data->len == 3 && as_num(m->data->items[2]) == !equal);
     }
 }
 
@@ -92,11 +92,11 @@ static void check_op_conversions(void) {
 }
 
 static void check_op_render(Machine *m) {
-    m->data.items = realloc(m->data.items, sizeof(Val));
-    assert(m->data.items);
-    m->data.cap = 1;
-    m->data.items[0] = from_op(as_list(str_list("@")));
-    m->data.len = 1;
+    m->data->items = realloc(m->data->items, sizeof(Val));
+    assert(m->data->items);
+    m->data->cap = 1;
+    m->data->items[0] = from_op(as_list(str_list("@")));
+    m->data->len = 1;
     FILE *output = tmpfile();
     assert(output);
     dump_stack(m, output);
@@ -105,7 +105,7 @@ static void check_op_render(Machine *m) {
     assert(fgets(rendered, sizeof rendered, output));
     assert(!strcmp(rendered, "@\n"));
     assert(!fclose(output));
-    m->data.len = 0;
+    m->data->len = 0;
 }
 
 static void check_default_wrappers(Machine *m) {
@@ -131,7 +131,7 @@ static void check_default_wrappers(Machine *m) {
         {"mean", "MEAN"}, {"median", "MEDIAN"}, {"transpose", "TRANSPOSE"},
         {"outer", "OUTER"}, {"matmul", "MATMUL"},
     };
-    assert(!m->data.len);
+    assert(!m->data->len);
     gc_collect(m);
     for (size_t i = 0; i < sizeof wrappers / sizeof wrappers[0]; i++) {
         Val op = from_op(as_list(str_list(wrappers[i].name)));
@@ -146,8 +146,8 @@ static void check_default_wrappers(Machine *m) {
         assert(val_equal(found->items[0], expected));
     }
     run(m, "1 2 + 9 0.5 ^");
-    assert(m->data.len == 2 && as_num(m->data.items[0]) == 3 && as_num(m->data.items[1]) == 3);
-    m->data.len = 0;
+    assert(m->data->len == 2 && as_num(m->data->items[0]) == 3 && as_num(m->data->items[1]) == 3);
+    m->data->len = 0;
 }
 
 static void check_no_initial_wrappers(Machine *m) {
@@ -248,8 +248,8 @@ static void check_initial_specializations(Machine *m) {
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         run(m, cases[i].source);
-        assert(m->data.len == 1 && as_num(m->data.items[0]) == cases[i].result);
-        m->data.len = 0;
+        assert(m->data->len == 1 && as_num(m->data->items[0]) == cases[i].result);
+        m->data->len = 0;
         Code *code = direct_op_code(m, cases[i].name);
         assert(code);
         int matches = 0;
@@ -264,10 +264,10 @@ static void check_literal_stack_specializations(Machine *m) {
         {"pick", H_PICKK}, {"roll", H_ROLLK},
     };
     const int indexes[] = {0, 63, 64};
-    if (m->data.cap < 65) {
-        m->data.items = realloc(m->data.items, 65 * sizeof(Val));
-        assert(m->data.items);
-        m->data.cap = 65;
+    if (m->data->cap < 65) {
+        m->data->items = realloc(m->data->items, 65 * sizeof(Val));
+        assert(m->data->items);
+        m->data->cap = 65;
     }
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         for (size_t j = 0; j < sizeof indexes / sizeof indexes[0]; j++) {
@@ -276,20 +276,20 @@ static void check_literal_stack_specializations(Machine *m) {
                    < (int)sizeof name);
             assert(snprintf(source, sizeof source, "(%d %s) (%s) PUSH",
                             indexes[j], cases[i].op, name) < (int)sizeof source);
-            m->data.len = 0;
+            m->data->len = 0;
             run(m, source);
-            for (int k = 0; k < 65; k++) m->data.items[k] = from_num(k);
-            m->data.len = 65;
+            for (int k = 0; k < 65; k++) m->data->items[k] = from_num(k);
+            m->data->len = 65;
             run(m, name);
-            assert(m->data.len == (cases[i].hot == H_PICKK ? 66 : 65));
-            assert(as_num(m->data.items[m->data.len - 1]) == 64 - indexes[j]);
+            assert(m->data->len == (cases[i].hot == H_PICKK ? 66 : 65));
+            assert(as_num(m->data->items[m->data->len - 1]) == 64 - indexes[j]);
             Code *code = direct_op_code(m, name);
             assert(code);
             int matches = 0;
             for (int k = 0; k < code->n; k++)
                 matches += code->instrs[k].kind == I_SPECIALIZED && code->instrs[k].hot == cases[i].hot;
             assert(matches == (m->optimize_instrs && indexes[j] < 64));
-            m->data.len = 0;
+            m->data->len = 0;
         }
     }
 }
@@ -315,64 +315,64 @@ static void check_selected_stack_invalidation(const char *directory, const char 
         before = m.epoch;
         assert(snprintf(source, sizeof source, "(%s) POP drop", names[i]) < (int)sizeof source);
         run(&m, source);
-        assert(m.epoch > before && !m.data.len);
+        assert(m.epoch > before && !m.data->len);
     }
 
     uint64_t before = m.epoch;
     run(&m, "1 (WORK) PUSH (WORK) DEPTH drop (WORK) CLEAR "
             "1 (pick-EXTRA) PUSH (pick-EXTRA) CLEAR");
-    assert(m.epoch == before && !m.data.len);
+    assert(m.epoch == before && !m.data->len);
     run(&m, "0 \"pick\" selector PUSH");
     assert(m.epoch > before);
     run(&m, "(pick) POP drop");
 
     run(&m, "(0 1 (pick) PUSH 0 pick) (TEST-SELECT-PICK) PUSH 42 TEST-SELECT-PICK");
-    assert(m.data.len == 4 && as_num(m.data.items[0]) == 42 &&
-           as_num(m.data.items[1]) == 0 && as_num(m.data.items[2]) == 0 &&
-           as_num(m.data.items[3]) == 1);
-    m.data.len = 0;
+    assert(m.data->len == 4 && as_num(m.data->items[0]) == 42 &&
+           as_num(m.data->items[1]) == 0 && as_num(m.data->items[2]) == 0 &&
+           as_num(m.data->items[3]) == 1);
+    m.data->len = 0;
     run(&m, "(pick) POP drop "
             "(1 (ifte) PUSH (1) (11) (22) ifte) (TEST-SELECT-IFTE) PUSH TEST-SELECT-IFTE");
-    assert(m.data.len == 4 && as_num(m.data.items[3]) == 1);
+    assert(m.data->len == 4 && as_num(m.data->items[3]) == 1);
     for (int i = 0; i < 3; i++)
-        assert(val_equal(m.data.items[i], list_of1(from_num(i == 0 ? 1 : i == 1 ? 11 : 22))));
-    m.data.len = 0;
+        assert(val_equal(m.data->items[i], list_of1(from_num(i == 0 ? 1 : i == 1 ? 11 : 22))));
+    m.data->len = 0;
     run(&m, "(ifte) POP drop "
             "(0 (IFTE) PUSH (1) (11) (22) () IFTE) (TEST-SELECT-PRIM-IFTE) PUSH "
             "TEST-SELECT-PRIM-IFTE");
-    assert(m.data.len == 5 && as_num(m.data.items[4]) == 0);
-    assert(is_list(m.data.items[3]) && !as_list(m.data.items[3])->len);
-    m.data.len = 0;
+    assert(m.data->len == 5 && as_num(m.data->items[4]) == 0);
+    assert(is_list(m.data->items[3]) && !as_list(m.data->items[3])->len);
+    m.data->len = 0;
     run(&m, "(IFTE) POP drop (0 (ADD) PUSH 2 3 +) (TEST-SELECT-ADD) PUSH TEST-SELECT-ADD");
-    assert(m.data.len == 4 && as_num(m.data.items[0]) == 2 &&
-           as_num(m.data.items[1]) == 3 && is_list(m.data.items[2]) &&
-           !as_list(m.data.items[2])->len && as_num(m.data.items[3]) == 0);
-    m.data.len = 0;
+    assert(m.data->len == 4 && as_num(m.data->items[0]) == 2 &&
+           as_num(m.data->items[1]) == 3 && is_list(m.data->items[2]) &&
+           !as_list(m.data->items[2])->len && as_num(m.data->items[3]) == 0);
+    m.data->len = 0;
     run(&m, "(ADD) POP drop");
 
     run(&m, "((pick) CLEAR 0 pick) (TEST-SELECT-CLR) PUSH (TEST-SELECT-CLR) () catch");
-    assert(m.data.len == 2 && as_num(m.data.items[0]) == 0 && is_list(m.data.items[1]));
-    List *error = as_list(m.data.items[1]);
+    assert(m.data->len == 2 && as_num(m.data->items[0]) == 0 && is_list(m.data->items[1]));
+    List *error = as_list(m.data->items[1]);
     assert(val_equal(error->items[0], wu("Existence-Error")));
     assert(val_equal(error->items[1], wu("EXECUTE")));
-    m.data.len = 0;
+    m.data->len = 0;
     run(&m, "(() PICK) (pick) PUSH");
 
     run(&m, "((pick) LOCK (pick) CLEAR) () catch");
-    assert(m.data.len == 1 && is_list(m.data.items[0]));
-    error = as_list(m.data.items[0]);
+    assert(m.data->len == 1 && is_list(m.data->items[0]));
+    error = as_list(m.data->items[0]);
     assert(val_equal(error->items[0], wu("Permission-Error")));
     assert(val_equal(error->items[1], wu("CLEAR")));
-    m.data.len = 0;
+    m.data->len = 0;
     run(&m, "(pick) UNLOCK ((pick) ADD) () catch");
-    assert(m.data.len == 1 && is_list(m.data.items[0]));
-    error = as_list(m.data.items[0]);
+    assert(m.data->len == 1 && is_list(m.data->items[0]));
+    error = as_list(m.data->items[0]);
     assert(val_equal(error->items[0], wu("Stack-Error")));
     assert(val_equal(error->items[1], wu("ADD")));
-    m.data.len = 0;
+    m.data->len = 0;
     run(&m, "42 0 pick");
-    assert(m.data.len == 2 && as_num(m.data.items[0]) == 42 && as_num(m.data.items[1]) == 42);
-    m.data.len = 0;
+    assert(m.data->len == 2 && as_num(m.data->items[0]) == 42 && as_num(m.data->items[1]) == 42);
+    m.data->len = 0;
 
     char path[1024], source[4096];
     assert(snprintf(path, sizeof path, "%s/selected-invalidation.bo", directory) < (int)sizeof path);
@@ -383,92 +383,92 @@ static void check_selected_stack_invalidation(const char *directory, const char 
                     "(() PICK) \"%s\" (pick) PUSH (pick) INCLUDE 42 TEST-NESTED-PICK",
                     path) < (int)sizeof source);
     run(&m, source);
-    assert(m.data.len == 4 && val_equal(m.data.items[0],
+    assert(m.data->len == 4 && val_equal(m.data->items[0],
            list_of2(list_from(NULL, 0), from_op(as_list(str_list("PICK"))))));
-    assert(as_num(m.data.items[1]) == 42 && as_num(m.data.items[2]) == 0 &&
-           as_num(m.data.items[3]) == 7);
+    assert(as_num(m.data->items[1]) == 42 && as_num(m.data->items[2]) == 0 &&
+           as_num(m.data->items[3]) == 7);
     assert(!remove(path));
 }
 
 static void check_warmed_redefinition(Machine *m) {
-    m->data.len = 0;
+    m->data->len = 0;
     run(m, "(1) (OPT-VALUE) PUSH () (OPT-MUTATE) PUSH "
            "(OPT-VALUE OPT-MUTATE OPT-VALUE) (OPT-CALL) PUSH");
     for (int i = 0; i < 120; i++) {
         run(m, "OPT-CALL");
-        assert(m->data.len == 2 && as_num(m->data.items[0]) == 1
-               && as_num(m->data.items[1]) == 1);
-        m->data.len = 0;
+        assert(m->data->len == 2 && as_num(m->data->items[0]) == 1
+               && as_num(m->data->items[1]) == 1);
+        m->data->len = 0;
     }
     assert_compiled_op(m, "OPT-CALL");
     Code *caller = direct_op_code(m, "OPT-CALL");
     run(m, "((2) (OPT-VALUE) PUSH) (OPT-MUTATE) PUSH OPT-CALL");
-    assert(m->data.len == 2 && as_num(m->data.items[0]) == 1
-           && as_num(m->data.items[1]) == 2);
-    m->data.len = 0;
+    assert(m->data->len == 2 && as_num(m->data->items[0]) == 1
+           && as_num(m->data->items[1]) == 2);
+    m->data->len = 0;
     run(m, "(OPT-MUTATE) POP drop OPT-CALL");
-    assert(m->data.len == 2 && as_num(m->data.items[0]) == 2
-           && as_num(m->data.items[1]) == 2);
-    m->data.len = 0;
+    assert(m->data->len == 2 && as_num(m->data->items[0]) == 2
+           && as_num(m->data->items[1]) == 2);
+    m->data->len = 0;
     run(m, "(OPT-VALUE) POP drop OPT-CALL");
-    assert(m->data.len == 2 && as_num(m->data.items[0]) == 1
-           && as_num(m->data.items[1]) == 1);
-    m->data.len = 0;
+    assert(m->data->len == 2 && as_num(m->data->items[0]) == 1
+           && as_num(m->data->items[1]) == 1);
+    m->data->len = 0;
     gc_collect(m);
     assert(direct_op_code(m, "OPT-CALL") == caller);
     run(m, "9 (OPT-VALUE) PUSH OPT-CALL");
-    assert(m->data.len == 2 && as_num(m->data.items[0]) == 9
-           && as_num(m->data.items[1]) == 9);
-    m->data.len = 0;
+    assert(m->data->len == 2 && as_num(m->data->items[0]) == 9
+           && as_num(m->data->items[1]) == 9);
+    m->data->len = 0;
     run(m, "(OPT-VALUE) POP drop (OPT-VALUE) POP drop (OPT-CALL) () catch");
-    assert(m->data.len == 1 && is_list(m->data.items[0]));
-    assert(val_equal(as_list(m->data.items[0])->items[0], wu("Existence-Error")));
-    m->data.len = 0;
+    assert(m->data->len == 1 && is_list(m->data->items[0]));
+    assert(val_equal(as_list(m->data->items[0])->items[0], wu("Existence-Error")));
+    m->data->len = 0;
 }
 
 static void check_warmed_control_redefinition(Machine *m) {
-    m->data.len = 0;
+    m->data->len = 0;
     run(m, "(1) (11) (22) () IFTE (0) (11) (22) () IFTE");
-    assert(m->data.len == 2 && as_num(m->data.items[0]) == 11
-           && as_num(m->data.items[1]) == 22);
-    m->data.len = 0;
+    assert(m->data->len == 2 && as_num(m->data->items[0]) == 11
+           && as_num(m->data->items[1]) == 22);
+    m->data->len = 0;
     run(m, "(1) (OPT-WORK) PUSH (11) (OPT-WORK) PUSH "
-           "(22) (OPT-WORK) PUSH (OPT-WORK) IFTE");
-    assert(m->data.len == 1 && as_num(m->data.items[0]) == 11);
-    m->data.len = 0;
+           "(22) (OPT-WORK) PUSH (OPT-WORK) IFTE (OPT-WORK) POP");
+    assert(m->data->len == 1 && as_num(m->data->items[0]) == 11);
+    m->data->len = 0;
     run(m, "((1) (11) (22) IFTE) () catch");
-    assert(m->data.len == 4 && is_list(m->data.items[3]));
-    assert(val_equal(m->data.items[0], list_of1(from_num(1))));
-    assert(val_equal(m->data.items[1], list_of1(from_num(11))));
-    assert(val_equal(m->data.items[2], list_of1(from_num(22))));
-    assert(val_equal(as_list(m->data.items[3])->items[0], wu("Type-Error")));
-    m->data.len = 0;
+    assert(m->data->len == 4 && is_list(m->data->items[3]));
+    assert(val_equal(m->data->items[0], list_of1(from_num(1))));
+    assert(val_equal(m->data->items[1], list_of1(from_num(11))));
+    assert(val_equal(m->data->items[2], list_of1(from_num(22))));
+    assert(val_equal(as_list(m->data->items[3])->items[0], wu("Type-Error")));
+    m->data->len = 0;
     run(m, "() (OPT-BRANCH-TOGGLE) PUSH "
            "(0 1 + drop OPT-BRANCH-TOGGLE (1) (11) (22) () IFTE) (OPT-BRANCH) PUSH");
     for (int i = 0; i < 120; i++) {
         run(m, "OPT-BRANCH");
-        assert(m->data.len == 1 && as_num(m->data.items[0]) == 11);
-        m->data.len = 0;
+        assert(m->data->len == 1 && as_num(m->data->items[0]) == 11);
+        m->data->len = 0;
     }
     assert_compiled_op(m, "OPT-BRANCH");
     Code *code = direct_op_code(m, "OPT-BRANCH");
     for (int i = 0; i < code->n; i++) assert(code->instrs[i].kind != I_IFTE_GUARD);
     run(m, "((IFTE) UNLOCK (99) (IFTE) PUSH) (OPT-BRANCH-TOGGLE) PUSH OPT-BRANCH");
-    assert(m->data.len == 5);
+    assert(m->data->len == 5);
     for (int i = 0; i < 3; i++) {
-        assert(is_list(m->data.items[i]) && as_list(m->data.items[i])->len == 1);
-        assert(as_num(as_list(m->data.items[i])->items[0]) == (i == 0 ? 1 : i == 1 ? 11 : 22));
+        assert(is_list(m->data->items[i]) && as_list(m->data->items[i])->len == 1);
+        assert(as_num(as_list(m->data->items[i])->items[0]) == (i == 0 ? 1 : i == 1 ? 11 : 22));
     }
-    assert(is_list(m->data.items[3]) && !as_list(m->data.items[3])->len);
-    assert(as_num(m->data.items[4]) == 99);
-    m->data.len = 0;
+    assert(is_list(m->data->items[3]) && !as_list(m->data->items[3])->len);
+    assert(as_num(m->data->items[4]) == 99);
+    m->data->len = 0;
     run(m, "(IFTE) POP drop (OPT-BRANCH-TOGGLE) POP drop OPT-BRANCH");
-    assert(m->data.len == 1 && as_num(m->data.items[0]) == 11);
-    m->data.len = 0;
+    assert(m->data->len == 1 && as_num(m->data->items[0]) == 11);
+    m->data->len = 0;
 }
 
 static void check_warmed_wrapper_ifte(Machine *m) {
-    m->data.len = 0;
+    m->data->len = 0;
     run(m, "() (WIFTE-TOGGLE) PUSH "
            "(0 1 + drop WIFTE-TOGGLE (1) (11) (22) ifte) (WIFTE-CALL) PUSH "
            "((0) (11) (22) ifte) (WIFTE-FALSE) PUSH "
@@ -476,9 +476,9 @@ static void check_warmed_wrapper_ifte(Machine *m) {
            "(((\"bad\") (11) (22) ifte) () catch) (WIFTE-TYPE) PUSH");
     for (int i = 0; i < 120; i++) {
         run(m, "WIFTE-CALL WIFTE-FALSE");
-        assert(m->data.len == 2 && as_num(m->data.items[0]) == 11
-               && as_num(m->data.items[1]) == 22);
-        m->data.len = 0;
+        assert(m->data->len == 2 && as_num(m->data->items[0]) == 11
+               && as_num(m->data->items[1]) == 22);
+        m->data->len = 0;
     }
     Code *code = direct_op_code(m, "WIFTE-CALL");
     assert(code);
@@ -488,215 +488,215 @@ static void check_warmed_wrapper_ifte(Machine *m) {
     gc_collect(m);
 
     run(m, "WIFTE-EMPTY");
-    assert(m->data.len == 1 && is_list(m->data.items[0]));
-    List *error = as_list(m->data.items[0]);
+    assert(m->data->len == 1 && is_list(m->data->items[0]));
+    List *error = as_list(m->data->items[0]);
     assert(val_equal(error->items[0], wu("Stack-Error")));
     assert(val_equal(error->items[1], wu("IFTE")));
-    m->data.len = 0;
+    m->data->len = 0;
     run(m, "WIFTE-TYPE");
-    assert(m->data.len == 2 && val_equal(m->data.items[0], str_list("bad")));
-    error = as_list(m->data.items[1]);
+    assert(m->data->len == 2 && val_equal(m->data->items[0], str_list("bad")));
+    error = as_list(m->data->items[1]);
     assert(val_equal(error->items[0], wu("Type-Error")));
     assert(val_equal(error->items[1], wu("IFTE")));
     assert(val_equal(error->items[2], list_of1(str_list("bad"))));
-    m->data.len = 0;
+    m->data->len = 0;
 
     run(m, "((99) (ifte) PUSH) (WIFTE-TOGGLE) PUSH WIFTE-CALL");
-    assert(m->data.len == 4 && as_num(m->data.items[3]) == 99);
-    assert(val_equal(m->data.items[0], list_of1(from_num(1))));
-    assert(val_equal(m->data.items[1], list_of1(from_num(11))));
-    assert(val_equal(m->data.items[2], list_of1(from_num(22))));
-    m->data.len = 0;
+    assert(m->data->len == 4 && as_num(m->data->items[3]) == 99);
+    assert(val_equal(m->data->items[0], list_of1(from_num(1))));
+    assert(val_equal(m->data->items[1], list_of1(from_num(11))));
+    assert(val_equal(m->data->items[2], list_of1(from_num(22))));
+    m->data->len = 0;
     run(m, "(ifte) POP drop (WIFTE-TOGGLE) POP drop "
            "((IFTE) UNLOCK (99) (IFTE) PUSH) (WIFTE-TOGGLE) PUSH WIFTE-CALL");
-    assert(m->data.len == 5 && as_num(m->data.items[4]) == 99);
-    assert(val_equal(m->data.items[0], list_of1(from_num(1))));
-    assert(val_equal(m->data.items[1], list_of1(from_num(11))));
-    assert(val_equal(m->data.items[2], list_of1(from_num(22))));
-    assert(is_list(m->data.items[3]) && !as_list(m->data.items[3])->len);
-    m->data.len = 0;
+    assert(m->data->len == 5 && as_num(m->data->items[4]) == 99);
+    assert(val_equal(m->data->items[0], list_of1(from_num(1))));
+    assert(val_equal(m->data->items[1], list_of1(from_num(11))));
+    assert(val_equal(m->data->items[2], list_of1(from_num(22))));
+    assert(is_list(m->data->items[3]) && !as_list(m->data->items[3])->len);
+    m->data->len = 0;
     run(m, "(IFTE) POP drop (WIFTE-TOGGLE) POP drop WIFTE-CALL");
-    assert(m->data.len == 1 && as_num(m->data.items[0]) == 11);
-    m->data.len = 0;
+    assert(m->data->len == 1 && as_num(m->data->items[0]) == 11);
+    m->data->len = 0;
 
     run(m, "((() PICK) (pick) PUSH) (WIFTE-TOGGLE) PUSH WIFTE-CALL");
-    assert(m->data.len == 1 && as_num(m->data.items[0]) == 11);
-    m->data.len = 0;
+    assert(m->data->len == 1 && as_num(m->data->items[0]) == 11);
+    m->data->len = 0;
     run(m, "(pick) POP drop (WIFTE-TOGGLE) POP drop "
            "(((99) (ifte) PUSH 1) (11) (22) ifte) (WIFTE-CONDITION) PUSH "
            "WIFTE-CONDITION");
-    assert(m->data.len == 1 && as_num(m->data.items[0]) == 11);
-    m->data.len = 0;
+    assert(m->data->len == 1 && as_num(m->data->items[0]) == 11);
+    m->data->len = 0;
     run(m, "(ifte) POP drop");
 
     run(m, "((ifte) POP drop) (WIFTE-TOGGLE) PUSH (WIFTE-CALL) () catch");
-    assert(m->data.len == 4);
-    assert(val_equal(m->data.items[0], list_of1(from_num(1))));
-    assert(val_equal(m->data.items[1], list_of1(from_num(11))));
-    assert(val_equal(m->data.items[2], list_of1(from_num(22))));
-    error = as_list(m->data.items[3]);
+    assert(m->data->len == 4);
+    assert(val_equal(m->data->items[0], list_of1(from_num(1))));
+    assert(val_equal(m->data->items[1], list_of1(from_num(11))));
+    assert(val_equal(m->data->items[2], list_of1(from_num(22))));
+    error = as_list(m->data->items[3]);
     assert(val_equal(error->items[0], wu("Existence-Error")));
     assert(val_equal(error->items[1], wu("EXECUTE")));
     assert(val_equal(error->items[2],
                      list_of1(list_of1(from_op(as_list(str_list("ifte")))))));
-    m->data.len = 0;
+    m->data->len = 0;
     run(m, "(() IFTE) (ifte) PUSH (WIFTE-TOGGLE) POP drop WIFTE-CALL");
-    assert(m->data.len == 1 && as_num(m->data.items[0]) == 11);
-    m->data.len = 0;
+    assert(m->data->len == 1 && as_num(m->data->items[0]) == 11);
+    m->data->len = 0;
 
     run(m, "(99) (ifte) PUSH ((1) (11) (22) ifte) (WIFTE-REPLACED) PUSH "
            "WIFTE-REPLACED");
-    assert(m->data.len == 4 && as_num(m->data.items[3]) == 99);
+    assert(m->data->len == 4 && as_num(m->data->items[3]) == 99);
     code = direct_op_code(m, "WIFTE-REPLACED");
     assert(code);
     for (int i = 0; i < code->n; i++) assert(code->instrs[i].kind != I_IFTE_GUARD);
-    m->data.len = 0;
+    m->data->len = 0;
     run(m, "(ifte) POP drop WIFTE-REPLACED");
-    assert(m->data.len == 1 && as_num(m->data.items[0]) == 11);
-    m->data.len = 0;
+    assert(m->data->len == 1 && as_num(m->data->items[0]) == 11);
+    m->data->len = 0;
 
     run(m, "(((1) (0) (1) ifte) (11) (22) ifte) (WIFTE-NESTED) PUSH WIFTE-NESTED");
-    assert(m->data.len == 1 && as_num(m->data.items[0]) == 22);
+    assert(m->data->len == 1 && as_num(m->data->items[0]) == 22);
     code = direct_op_code(m, "WIFTE-NESTED");
     assert(code);
     guards = 0;
     for (int i = 0; i < code->n; i++) guards += code->instrs[i].kind == I_IFTE_GUARD;
     assert(guards == (m->optimize_instrs ? 2 : 0));
-    m->data.len = 0;
+    m->data->len = 0;
 }
 
 static void check_warmed_apply_selectors(Machine *m) {
-    m->data.len = 0;
+    m->data->len = 0;
     run(m, "(3) (OPT-APPLY-NAMED) PUSH (OPT-APPLY-NAMED) (OPT-KEY) PUSH "
            "((OPT-KEY) POP dup (OPT-KEY) PUSH) (OPT-GET-KEY) PUSH");
     for (int i = 0; i < 120; i++) {
         run(m, "OPT-GET-KEY () APPLY");
-        assert(m->data.len == 1 && as_num(m->data.items[0]) == 3);
-        m->data.len = 0;
+        assert(m->data->len == 1 && as_num(m->data->items[0]) == 3);
+        m->data->len = 0;
     }
     run(m, "(OPT-GET-KEY APPLY 0 1 + drop) (OPT-APPLY-CALL) PUSH "
            "(() APPLY 0 1 + drop) (OPT-DEFAULT-APPLY) PUSH");
     for (int i = 0; i < 120; i++) {
-        run(m, "(7) OPT-GET-KEY PUSH OPT-APPLY-CALL (8) OPT-DEFAULT-APPLY");
-        assert(m->data.len == 2 && as_num(m->data.items[0]) == 7
-               && as_num(m->data.items[1]) == 8);
-        m->data.len = 0;
+        run(m, "(7) OPT-GET-KEY PUSH OPT-APPLY-CALL OPT-GET-KEY POP (8) OPT-DEFAULT-APPLY");
+        assert(m->data->len == 2 && as_num(m->data->items[0]) == 7
+               && as_num(m->data->items[1]) == 8);
+        m->data->len = 0;
     }
     assert_compiled_op(m, "OPT-APPLY-CALL");
     assert_compiled_op(m, "OPT-DEFAULT-APPLY");
     run(m, "OPT-GET-KEY OPT-DEFAULT-APPLY ((4 5)) OPT-DEFAULT-APPLY");
-    assert(m->data.len == 2 && as_num(m->data.items[0]) == 3);
-    assert(val_equal(m->data.items[1], list_of2(from_num(4), from_num(5))));
-    m->data.len = 0;
+    assert(m->data->len == 2 && as_num(m->data->items[0]) == 3);
+    assert(val_equal(m->data->items[1], list_of2(from_num(4), from_num(5))));
+    m->data->len = 0;
     run(m, "(77) (OPT-APPLY-OP) PUSH (OPT-APPLY-OP) OPT-DEFAULT-APPLY "
            "() OPT-DEFAULT-APPLY");
-    assert(m->data.len == 1 && as_num(m->data.items[0]) == 77);
-    m->data.len = 0;
+    assert(m->data->len == 1 && as_num(m->data->items[0]) == 77);
+    m->data->len = 0;
     run(m, "(8 OPT-DEFAULT-APPLY) () catch");
-    assert(m->data.len == 2 && as_num(m->data.items[0]) == 8);
-    assert(val_equal(as_list(m->data.items[1])->items[0], wu("Type-Error")));
-    m->data.len = 0;
+    assert(m->data->len == 2 && as_num(m->data->items[0]) == 8);
+    assert(val_equal(as_list(m->data->items[1])->items[0], wu("Type-Error")));
+    m->data->len = 0;
 
     run(m, "() (OPT-APPLY-TOGGLE) PUSH "
            "(OPT-APPLY-TOGGLE (7) () APPLY 0 1 + drop) (OPT-APPLY-HOT) PUSH");
     for (int i = 0; i < 120; i++) {
         run(m, "OPT-APPLY-HOT");
-        assert(m->data.len == 1 && as_num(m->data.items[0]) == 7);
-        m->data.len = 0;
+        assert(m->data->len == 1 && as_num(m->data->items[0]) == 7);
+        m->data->len = 0;
     }
     assert_compiled_op(m, "OPT-APPLY-HOT");
     run(m, "((APPLY) UNLOCK (99) (APPLY) PUSH) (OPT-APPLY-TOGGLE) PUSH OPT-APPLY-HOT");
-    assert(m->data.len == 3 && val_equal(m->data.items[0], list_of1(from_num(7))));
-    assert(is_list(m->data.items[1]) && !as_list(m->data.items[1])->len);
-    assert(as_num(m->data.items[2]) == 99);
-    m->data.len = 0;
+    assert(m->data->len == 3 && val_equal(m->data->items[0], list_of1(from_num(7))));
+    assert(is_list(m->data->items[1]) && !as_list(m->data->items[1])->len);
+    assert(as_num(m->data->items[2]) == 99);
+    m->data->len = 0;
     run(m, "(APPLY) POP drop (OPT-APPLY-TOGGLE) POP drop OPT-APPLY-HOT");
-    assert(m->data.len == 1 && as_num(m->data.items[0]) == 7);
-    m->data.len = 0;
+    assert(m->data->len == 1 && as_num(m->data->items[0]) == 7);
+    m->data->len = 0;
 }
 
 static void check_warmed_primitive_redefinition(Machine *m) {
-    m->data.len = 0;
+    m->data->len = 0;
     run(m, "() (OPT-TOGGLE) PUSH "
            "(0 1 + drop OPT-TOGGLE \"x\" drop 7) (OPT-PRIM-CALL) PUSH");
     for (int i = 0; i < 120; i++) {
         run(m, "OPT-PRIM-CALL");
-        assert(m->data.len == 1 && as_num(m->data.items[0]) == 7);
-        m->data.len = 0;
+        assert(m->data->len == 1 && as_num(m->data->items[0]) == 7);
+        m->data->len = 0;
     }
     assert_compiled_op(m, "OPT-PRIM-CALL");
     run(m, "((DROP) UNLOCK (99) (DROP) PUSH) (OPT-TOGGLE) PUSH OPT-PRIM-CALL");
-    assert(m->data.len == 4 && val_equal(m->data.items[0], str_list("x")));
-    assert(is_list(m->data.items[1]) && !as_list(m->data.items[1])->len);
-    assert(as_num(m->data.items[2]) == 99 && as_num(m->data.items[3]) == 7);
-    m->data.len = 0;
+    assert(m->data->len == 4 && val_equal(m->data->items[0], str_list("x")));
+    assert(is_list(m->data->items[1]) && !as_list(m->data->items[1])->len);
+    assert(as_num(m->data->items[2]) == 99 && as_num(m->data->items[3]) == 7);
+    m->data->len = 0;
     run(m, "(DROP) POP drop (OPT-TOGGLE) POP drop OPT-PRIM-CALL");
-    assert(m->data.len == 1 && as_num(m->data.items[0]) == 7);
-    m->data.len = 0;
+    assert(m->data->len == 1 && as_num(m->data->items[0]) == 7);
+    m->data->len = 0;
 }
 
 static void check_op_execution(Machine *m) {
-    m->data.len = 0;
+    m->data->len = 0;
     run_ops(m, "(OP 2 3) unconsl consl (1 2 OP) unconsr consr");
     Val op = from_op(as_list(str_list("OP")));
     Val left[] = {op, from_num(2), from_num(3)};
     Val right[] = {from_num(1), from_num(2), op};
-    assert(m->data.len == 2);
-    assert(val_equal(m->data.items[0], list_from(left, 3)));
-    assert(val_equal(m->data.items[1], list_from(right, 3)));
-    m->data.len = 0;
+    assert(m->data->len == 2);
+    assert(val_equal(m->data->items[0], list_from(left, 3)));
+    assert(val_equal(m->data->items[1], list_from(right, 3)));
+    m->data->len = 0;
     run_ops(m, "\"OP\" selector name (42) unittype ((1 2)) unittype (OP) unittype");
-    assert(m->data.len == 4 && val_equal(m->data.items[0], str_list("OP")));
-    for (int i = 0; i < 3; i++) assert(as_num(m->data.items[i + 1]) == i);
-    m->data.len = 0;
+    assert(m->data->len == 4 && val_equal(m->data->items[0], str_list("OP")));
+    for (int i = 0; i < 3; i++) assert(as_num(m->data->items[i + 1]) == i);
+    m->data->len = 0;
     run_ops(m, "(17) (OP) PUSH \"OP\" selector apply 1 2 \"+\" selector apply");
-    assert(m->data.len == 2 && as_num(m->data.items[0]) == 17 && as_num(m->data.items[1]) == 3);
-    m->data.len = 0;
+    assert(m->data->len == 2 && as_num(m->data->items[0]) == 17 && as_num(m->data->items[1]) == 3);
+    m->data->len = 0;
     run_ops(m, "(\"a b\" selector) () catch");
-    assert(m->data.len == 2 && val_equal(m->data.items[0], str_list("a b")));
-    assert(val_equal(as_list(m->data.items[1])->items[0], wu("Representation-Error")));
-    m->data.len = 0;
+    assert(m->data->len == 2 && val_equal(m->data->items[0], str_list("a b")));
+    assert(val_equal(as_list(m->data->items[1])->items[0], wu("Representation-Error")));
+    m->data->len = 0;
     run_ops(m, "(NOT-DEFINED) () catch");
-    assert(m->data.len == 1 && is_list(m->data.items[0]));
-    List *error = as_list(m->data.items[0]);
+    assert(m->data->len == 1 && is_list(m->data->items[0]));
+    List *error = as_list(m->data->items[0]);
     assert(val_equal(error->items[0], wu("Existence-Error")));
     assert(val_equal(error->items[1], wu("EXECUTE")));
     Val unknown = from_op(as_list(str_list("NOT-DEFINED")));
     assert(val_equal(error->items[2], list_of1(list_of1(unknown))));
-    m->data.len = 0;
+    m->data->len = 0;
     run_ops(m, "((DROP) UNLOCK (99) (DROP) PUSH \"x\" drop 7) (TEST) PUSH TEST");
-    assert(m->data.len == 4 && val_equal(m->data.items[0], str_list("x")));
-    assert(is_list(m->data.items[1]) && !as_list(m->data.items[1])->len);
-    assert(as_num(m->data.items[2]) == 99 && as_num(m->data.items[3]) == 7);
-    m->data.len = 0;
+    assert(m->data->len == 4 && val_equal(m->data->items[0], str_list("x")));
+    assert(is_list(m->data->items[1]) && !as_list(m->data->items[1])->len);
+    assert(as_num(m->data->items[2]) == 99 && as_num(m->data->items[3]) == 7);
+    m->data->len = 0;
     run_ops(m, "(DROP) POP drop");
-    assert(!m->data.len);
+    assert(!m->data->len);
     run_ops(m, "((PICK) UNLOCK (99) (PICK) PUSH 8 0 pick) (PICKCHECK) PUSH PICKCHECK");
-    assert(m->data.len == 4 && as_num(m->data.items[0]) == 8);
-    assert(as_num(m->data.items[1]) == 0);
-    assert(is_list(m->data.items[2]) && !as_list(m->data.items[2])->len);
-    assert(as_num(m->data.items[3]) == 99);
-    m->data.len = 0;
+    assert(m->data->len == 4 && as_num(m->data->items[0]) == 8);
+    assert(as_num(m->data->items[1]) == 0);
+    assert(is_list(m->data->items[2]) && !as_list(m->data->items[2])->len);
+    assert(as_num(m->data->items[3]) == 99);
+    m->data->len = 0;
     run_ops(m, "(PICK) POP drop");
     run_ops(m, "((ROLL) UNLOCK (99) (ROLL) PUSH 8 0 roll) (ROLLCHECK) PUSH ROLLCHECK");
-    assert(m->data.len == 4 && as_num(m->data.items[0]) == 8);
-    assert(as_num(m->data.items[1]) == 0);
-    assert(is_list(m->data.items[2]) && !as_list(m->data.items[2])->len);
-    assert(as_num(m->data.items[3]) == 99);
-    m->data.len = 0;
+    assert(m->data->len == 4 && as_num(m->data->items[0]) == 8);
+    assert(as_num(m->data->items[1]) == 0);
+    assert(is_list(m->data->items[2]) && !as_list(m->data->items[2])->len);
+    assert(as_num(m->data->items[3]) == 99);
+    m->data->len = 0;
     run_ops(m, "(ROLL) POP drop (0 pick) () catch");
-    assert(m->data.len == 2 && as_num(m->data.items[0]) == 0);
-    assert(val_equal(as_list(m->data.items[1])->items[0], wu("Stack-Error")));
-    m->data.len = 0;
+    assert(m->data->len == 2 && as_num(m->data->items[0]) == 0);
+    assert(val_equal(as_list(m->data->items[1])->items[0], wu("Stack-Error")));
+    m->data->len = 0;
     Val plus = from_op(as_list(str_list("+")));
     Val items[] = {from_num(0), from_num(1), plus, from_num(1), plus};
     Val program = list_from(items, 5);
     assert(m->nroots < m->roots_cap);
     m->roots[m->nroots++] = program;
     for (int i = 0; i < 120; i++) {
-        m->data.len = 0;
+        m->data->len = 0;
         machine_run(m, program);
-        assert(m->data.len == 1 && as_num(m->data.items[0]) == 2);
+        assert(m->data->len == 1 && as_num(m->data->items[0]) == 2);
     }
     assert(as_list(program)->code);
     int adds = 0;
@@ -705,7 +705,7 @@ static void check_op_execution(Machine *m) {
                 as_list(program)->code->instrs[i].hot == H_ADD;
     assert(adds == (m->optimize_instrs ? 2 : 0));
     m->nroots--;
-    m->data.len = 0;
+    m->data->len = 0;
     run_ops(m, "1 dup");
     Code *dup_code = direct_op_code(m, "dup");
     int picks = 0;
@@ -713,44 +713,44 @@ static void check_op_execution(Machine *m) {
         picks += dup_code->instrs[i].kind == I_SPECIALIZED &&
                  dup_code->instrs[i].hot == H_PICKK;
     assert((picks != 0) == !!m->optimize_instrs);
-    assert(m->data.len == 2 && as_num(m->data.items[0]) == 1 && as_num(m->data.items[1]) == 1);
-    m->data.len = 0;
+    assert(m->data->len == 2 && as_num(m->data->items[0]) == 1 && as_num(m->data->items[1]) == 1);
+    m->data->len = 0;
 }
 
 static void check_error_locations(Machine *m) {
-    m->data.len = 0;
+    m->data->len = 0;
     run_ops(m, "(1 2 ADD) () catch");
-    assert(m->data.len == 3 && as_num(m->data.items[0]) == 1 &&
-           as_num(m->data.items[1]) == 2 && is_list(m->data.items[2]));
-    List *error = as_list(m->data.items[2]);
+    assert(m->data->len == 3 && as_num(m->data->items[0]) == 1 &&
+           as_num(m->data->items[1]) == 2 && is_list(m->data->items[2]));
+    List *error = as_list(m->data->items[2]);
     assert(val_equal(error->items[0], wu("Type-Error")));
     assert(val_equal(error->items[1], wu("ADD")));
 
-    m->data.len = 0;
+    m->data->len = 0;
     run_ops(m, "(IFTE) () catch");
-    assert(m->data.len == 1 && is_list(m->data.items[0]));
-    error = as_list(m->data.items[0]);
+    assert(m->data->len == 1 && is_list(m->data->items[0]));
+    error = as_list(m->data->items[0]);
     assert(val_equal(error->items[0], wu("Stack-Error")));
     assert(val_equal(error->items[1], wu("IFTE")));
 
-    m->data.len = 0;
+    m->data->len = 0;
     run_ops(m, "(SELECTOR) () catch");
-    assert(m->data.len == 1 && is_list(m->data.items[0]));
-    error = as_list(m->data.items[0]);
+    assert(m->data->len == 1 && is_list(m->data->items[0]));
+    error = as_list(m->data->items[0]);
     assert(val_equal(error->items[0], wu("Stack-Error")));
     assert(val_equal(error->items[1], wu("SELECTOR")));
 
-    m->data.len = 0;
+    m->data->len = 0;
     run_ops(m, "(NOT-DEFINED) () catch");
-    assert(m->data.len == 1 && is_list(m->data.items[0]));
-    error = as_list(m->data.items[0]);
+    assert(m->data->len == 1 && is_list(m->data->items[0]));
+    error = as_list(m->data->items[0]);
     assert(val_equal(error->items[0], wu("Existence-Error")));
     assert(val_equal(error->items[1], wu("EXECUTE")));
-    m->data.len = 0;
+    m->data->len = 0;
 }
 
 static void check_unit_callbacks(Machine *m) {
-    m->data.len = 0;
+    m->data->len = 0;
     run_ops(m,
         "(OP 2 3) () map (1 2 3) (apply 1 + unit) map "
         "(1 2 3) 0 (apply +) foldl (1 2 3) 0 (swap apply swap -) foldr "
@@ -759,20 +759,20 @@ static void check_unit_callbacks(Machine *m) {
     Val a = from_op(as_list(str_list("A")));
     Val first[] = {op, from_num(2), from_num(3)};
     Val second[] = {from_num(2), from_num(3), from_num(4)};
-    assert(m->data.len == 7);
-    assert(val_equal(m->data.items[0], list_from(first, 3)));
-    assert(val_equal(m->data.items[1], list_from(second, 3)));
-    assert(as_num(m->data.items[2]) == 6);
-    assert(as_num(m->data.items[3]) == 2);
-    assert(val_equal(m->data.items[4], list_of2(op, a)));
-    assert(val_equal(m->data.items[5], list_of1(op)));
-    assert(as_num(m->data.items[6]) == 1);
-    m->data.len = 0;
+    assert(m->data->len == 7);
+    assert(val_equal(m->data->items[0], list_from(first, 3)));
+    assert(val_equal(m->data->items[1], list_from(second, 3)));
+    assert(as_num(m->data->items[2]) == 6);
+    assert(as_num(m->data->items[3]) == 2);
+    assert(val_equal(m->data->items[4], list_of2(op, a)));
+    assert(val_equal(m->data->items[5], list_of1(op)));
+    assert(as_num(m->data->items[6]) == 1);
+    m->data->len = 0;
     run_ops(m, "((1) (apply 1 +) map) () catch");
-    assert(m->data.len && is_list(m->data.items[m->data.len - 1]));
-    assert(val_equal(as_list(m->data.items[m->data.len - 1])->items[0],
+    assert(m->data->len && is_list(m->data->items[m->data->len - 1]));
+    assert(val_equal(as_list(m->data->items[m->data->len - 1])->items[0],
                      wu("Type-Error")));
-    m->data.len = 0;
+    m->data->len = 0;
 }
 
 static void check_standard_library_operations(Machine *m) {
@@ -784,13 +784,13 @@ static void check_standard_library_operations(Machine *m) {
     Val b = from_op(as_list(str_list("B")));
     Val left[] = {from_num(3), from_num(2), from_num(1)};
     Val right[] = {from_num(1), from_num(2), from_num(3)};
-    assert(m->data.len == 6);
-    assert(val_equal(m->data.items[0], list_of1(from_num(5))));
-    assert(val_equal(m->data.items[1], list_of1(list_of2(a, b))));
-    assert(as_num(m->data.items[2]) == 5 && as_num(m->data.items[3]) == 120);
-    assert(val_equal(m->data.items[4], list_from(left, 3)));
-    assert(val_equal(m->data.items[5], list_from(right, 3)));
-    m->data.len = 0;
+    assert(m->data->len == 6);
+    assert(val_equal(m->data->items[0], list_of1(from_num(5))));
+    assert(val_equal(m->data->items[1], list_of1(list_of2(a, b))));
+    assert(as_num(m->data->items[2]) == 5 && as_num(m->data->items[3]) == 120);
+    assert(val_equal(m->data->items[4], list_from(left, 3)));
+    assert(val_equal(m->data->items[5], list_from(right, 3)));
+    m->data->len = 0;
 
     FILE *input = tmpfile(), *output = tmpfile();
     assert(input && output);
@@ -802,20 +802,20 @@ static void check_standard_library_operations(Machine *m) {
     run_ops(m, "\"hi!\" emits 3 0 gets "
                  "(99) (SIDE) PUSH ((SIDE) emits) () catch "
                  "((SIDE) 1 puts) () catch");
-    assert(m->data.len >= 3 && val_equal(m->data.items[0], str_list("Hi!")));
+    assert(m->data->len >= 3 && val_equal(m->data->items[0], str_list("Hi!")));
     int errors = 0;
-    for (size_t i = 1; i < m->data.len; i++) {
-        Val v = m->data.items[i];
+    for (size_t i = 1; i < m->data->len; i++) {
+        Val v = m->data->items[i];
         if (is_list(v) && as_list(v)->len &&
             val_equal(as_list(v)->items[0], wu("Type-Error"))) errors++;
         assert(!is_num(v) || as_num(v) != 99);
     }
     assert(errors == 2);
-    m->data.len = 0;
+    m->data->len = 0;
     run_ops(m, "(99) (OP) PUSH (OP \"OP\" (OP) (+ op text π) (1 (2 3) ()) -5 2.5) "
                  "emit nl (OP (1 +) \"OP\" selector name) emit nl "
                  "(OP (1 +) \"OP\") ps");
-    assert(m->data.len == 1);
+    assert(m->data->len == 1);
     fflush(output);
     rewind(output);
     char buffer[256] = {0};
@@ -828,7 +828,7 @@ static void check_standard_library_operations(Machine *m) {
     m->streams[0] = saved_in;
     m->streams[1] = saved_out;
     assert(!fclose(input) && !fclose(output));
-    m->data.len = 0;
+    m->data->len = 0;
 }
 
 static void check_op_source(const char *standard_library, const char *directory,
@@ -839,8 +839,8 @@ static void check_op_source(const char *standard_library, const char *directory,
     assert(include_file(&m, standard_library));
     const char *program = "() (EXCEPTION) PUSH\nMISSING";
     assert(execute(&m, program, strlen(program), "sample.bo", 7));
-    assert(m.data.len == 1 && is_list(m.data.items[0]));
-    List *error = as_list(m.data.items[0]);
+    assert(m.data->len == 1 && is_list(m.data->items[0]));
+    List *error = as_list(m.data->items[0]);
     Val missing = from_op(as_list(str_list("MISSING")));
     assert(error->len == 5);
     assert(val_equal(error->items[0], wu("Existence-Error")));
@@ -848,29 +848,29 @@ static void check_op_source(const char *standard_library, const char *directory,
     assert(val_equal(error->items[2], list_of1(list_of1(missing))));
     assert(val_equal(error->items[3], str_list("sample.bo")));
     assert(as_num(error->items[4]) == 8);
-    m.data.len = 0;
+    m.data->len = 0;
     run(&m, "(drop 99) (EXCEPTION) PUSH 1 0 / 100");
-    assert(m.data.len == 4 && as_num(m.data.items[0]) == 1);
-    assert(as_num(m.data.items[1]) == 0 && as_num(m.data.items[2]) == 99);
-    assert(as_num(m.data.items[3]) == 100);
-    m.data.len = 0;
+    assert(m.data->len == 4 && as_num(m.data->items[0]) == 1);
+    assert(as_num(m.data->items[1]) == 0 && as_num(m.data->items[2]) == 99);
+    assert(as_num(m.data->items[3]) == 100);
+    m.data->len = 0;
     run(&m, "(MISSING) (drop 42) catch 100");
-    assert(m.data.len == 2 && as_num(m.data.items[0]) == 42 && as_num(m.data.items[1]) == 100);
-    m.data.len = 0;
+    assert(m.data->len == 2 && as_num(m.data->items[0]) == 42 && as_num(m.data->items[1]) == 100);
+    m.data->len = 0;
     run(&m, "(MISSING) (OTHER-MISSING) catch");
-    assert(m.data.len == 2 && as_num(m.data.items[1]) == 99);
-    m.data.len = 0;
+    assert(m.data->len == 2 && as_num(m.data->items[1]) == 99);
+    m.data->len = 0;
     program = "1 )";
     assert(!execute(&m, program, strlen(program), "bad.bo", 7));
-    assert(m.data.len == 1 && as_num(m.data.items[0]) == 99);
+    assert(m.data->len == 1 && as_num(m.data->items[0]) == 99);
     assert(!strcmp(m.source, "stdin") && m.line == 1 && !m.ctl_len);
-    m.data.len = 0;
+    m.data->len = 0;
     program = "(OTHER-MISSING) (EXCEPTION) PUSH MISSING";
     assert(!execute(&m, program, strlen(program), "handler.bo", 1));
-    assert(m.data.len == 1 && is_list(m.data.items[0]));
-    error = as_list(m.data.items[0]);
+    assert(m.data->len == 1 && is_list(m.data->items[0]));
+    error = as_list(m.data->items[0]);
     assert(val_equal(error->items[2], list_of1(list_of1(missing))));
-    m.data.len = 0;
+    m.data->len = 0;
     run(&m, "(EXCEPTION) POP drop");
     run(&m, "(EXCEPTION) POP drop");
 
@@ -886,24 +886,24 @@ static void check_op_source(const char *standard_library, const char *directory,
     assert(f && fputs("\n(1\n", f) >= 0 && !fclose(f));
     assert(snprintf(source, sizeof source, "\"%s\" include", outer) < (int)sizeof source);
     run(&m, source);
-    assert(m.data.len == 2 && is_list(m.data.items[0]));
-    error = as_list(m.data.items[0]);
+    assert(m.data->len == 2 && is_list(m.data->items[0]));
+    error = as_list(m.data->items[0]);
     assert(val_equal(error->items[0], wu("Existence-Error")));
     assert(val_equal(error->items[1], wu("EXECUTE")));
     assert(val_equal(error->items[2], list_of1(list_of1(missing))));
     assert(val_equal(error->items[3], str_list(inner)));
-    assert(as_num(error->items[4]) == 3 && as_num(m.data.items[1]) == 3);
-    m.data.len = 0;
+    assert(as_num(error->items[4]) == 3 && as_num(m.data->items[1]) == 3);
+    m.data->len = 0;
     assert(snprintf(source, sizeof source, "\"%s\" included \"%s\" included",
                     outer, inner) < (int)sizeof source);
     run(&m, source);
-    assert(m.data.len == 2 && as_num(m.data.items[0]) == 1 && as_num(m.data.items[1]) == 1);
-    m.data.len = 0;
+    assert(m.data->len == 2 && as_num(m.data->items[0]) == 1 && as_num(m.data->items[1]) == 1);
+    m.data->len = 0;
     assert(snprintf(source, sizeof source, "(\"%s\" include) () catch", bad)
            < (int)sizeof source);
     run(&m, source);
-    assert(is_list(m.data.items[m.data.len - 1]));
-    error = as_list(m.data.items[m.data.len - 1]);
+    assert(is_list(m.data->items[m.data->len - 1]));
+    error = as_list(m.data->items[m.data->len - 1]);
     assert(val_equal(error->items[0], wu("Syntax-Error")));
     assert(val_equal(error->items[1], wu("INCLUDE")));
     List *data = as_list(error->items[2]);
@@ -924,17 +924,17 @@ int main(int argc, char **argv) {
     check_literal_stack_specializations(&m);
     run(&m, "(99) (+) PUSH (^) POP drop");
     run(&m, "(^) () catch");
-    assert(m.data.len == 1 && is_list(m.data.items[0]));
-    assert(val_equal(as_list(m.data.items[0])->items[0], wu("Existence-Error")));
-    assert(val_equal(as_list(m.data.items[0])->items[2],
+    assert(m.data->len == 1 && is_list(m.data->items[0]));
+    assert(val_equal(as_list(m.data->items[0])->items[0], wu("Existence-Error")));
+    assert(val_equal(as_list(m.data->items[0])->items[2],
                      list_of1(list_of1(from_op(as_list(str_list("^")))))));
-    m.data.len = 0;
+    m.data->len = 0;
     run(&m, "(() POW) (^) PUSH");
     run(&m, "+ (+) POP 1 2 +");
-    assert(m.data.len == 3 && as_num(m.data.items[0]) == 99);
-    assert(val_equal(m.data.items[1], list_of1(from_num(99))));
-    assert(as_num(m.data.items[2]) == 3);
-    m.data.len = 0;
+    assert(m.data->len == 3 && as_num(m.data->items[0]) == 99);
+    assert(val_equal(m.data->items[1], list_of1(from_num(99))));
+    assert(as_num(m.data->items[2]) == 3);
+    m.data->len = 0;
     run(&m, "(over over =) (OP-EQ) PUSH (over over \\=) (OP-NE) PUSH "
             "(1 + 1 +) (OP-ADD) PUSH");
 
@@ -967,22 +967,22 @@ int main(int argc, char **argv) {
     check_unit_callbacks(&m);
     check_standard_library_operations(&m);
 
-    m.data.cap = 16;
-    m.data.items = realloc(m.data.items, m.data.cap * sizeof(Val));
-    assert(m.data.items);
-    m.data.items[0] = list_of1(a);
-    m.data.items[1] = list_of1(b);
-    m.data.items[2] = list_of1(c);
-    m.data.items[3] = text;
-    m.data.len = 4;
+    m.data->cap = 16;
+    m.data->items = realloc(m.data->items, m.data->cap * sizeof(Val));
+    assert(m.data->items);
+    m.data->items[0] = list_of1(a);
+    m.data->items[1] = list_of1(b);
+    m.data->items[2] = list_of1(c);
+    m.data->items[3] = text;
+    m.data->len = 4;
     m.nroots -= 4;
     gc_collect(&m);
     for (int i = 0; i < 10000; i++) (void)str_list("garbage");
     gc_collect(&m);
-    a = as_list(m.data.items[0])->items[0];
-    b = as_list(m.data.items[1])->items[0];
-    c = as_list(m.data.items[2])->items[0];
-    text = m.data.items[3];
+    a = as_list(m.data->items[0])->items[0];
+    b = as_list(m.data->items[1])->items[0];
+    c = as_list(m.data->items[2])->items[0];
+    text = m.data->items[3];
     assert(val_equal(a, b) && !val_equal(a, c));
     assert(val_equal(from_list(as_op(a)), text));
 
@@ -992,16 +992,16 @@ int main(int argc, char **argv) {
     check_equal(&m, a, text, 0);
     check_equal(&m, text, a, 0);
     for (int i = 0; i < 120; i++) {
-        m.data.len = 1;
-        m.data.items[0] = from_num(1);
+        m.data->len = 1;
+        m.data->items[0] = from_num(1);
         run(&m, "OP-ADD");
-        assert(m.data.len == 1 && as_num(m.data.items[0]) == 3);
+        assert(m.data->len == 1 && as_num(m.data->items[0]) == 3);
     }
-    m.data.len = 1;
-    m.data.items[0] = a;
+    m.data->len = 1;
+    m.data->items[0] = a;
     run(&m, "(OP-ADD) () catch");
-    assert(m.data.len == 3 && m.data.items[0] == a && as_num(m.data.items[1]) == 1);
-    assert(is_list(m.data.items[2]));
-    assert(val_equal(as_list(m.data.items[2])->items[0], wu("Type-Error")));
+    assert(m.data->len == 3 && m.data->items[0] == a && as_num(m.data->items[1]) == 1);
+    assert(is_list(m.data->items[2]));
+    assert(val_equal(as_list(m.data->items[2])->items[0], wu("Type-Error")));
     return 0;
 }

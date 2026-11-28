@@ -130,13 +130,13 @@ on the value's size, even though named-stack lookup uses a hash table.
 | Name | Type | Effect | Description |
 |---|---|---|---|
 | `abort` | primitive adapter | `( -- )` | Abandon the current top-level run. |
-| `apply` | primitive adapter | `( L -- ... )` | Execute the elements of list `L` in order. |
+| `apply` | primitive adapter | `( L -- ... )` | Execute the elements of list `L` in order with `S` as the current stack: numbers and lists are pushed onto `S`, and `()` inside `L` (in the default-stack wrappers too) selects `S`. When `L` ends, or an error unwinds it, the stack that was current is current again. With `()`, `L` runs on the current stack. |
 | `bi` | derived | `( .. x p q -- .. )` | run p on x, then q on another copy of x |
 | `branch` | derived | `( b t e -- )` | run t if b is true (positive), e otherwise: ifte with a truth value already on the stack, as in Joy |
-| `call` | primitive adapter | `( SETUP BODY CATCHER CLEANUP -- ... )` | Run `SETUP` and `BODY`, then `CLEANUP`; after a body error, run `CATCHER` after cleanup. |
+| `call` | primitive adapter | `( SETUP BODY CATCHER CLEANUP -- ... )` | With `S` as the current stack (as for `APPLY`), run `SETUP` and `BODY`, then `CLEANUP`; after a body error, run `CATCHER` after cleanup. |
 | `dip` | derived | `( .. x q -- .. x )` | run q with x set aside, then put x back on top (also after an error in q) |
 | `exit` | primitive adapter | `( C -- )` | Terminate with integer exit status `C` from 0 through 255. |
-| `ifte` | primitive adapter | `( I T E -- ... )` | Execute `I`, then execute `T` if its result is positive or `E` otherwise. |
+| `ifte` | primitive adapter | `( I T E -- ... )` | With `S` as the current stack (as for `APPLY`), execute `I`, then execute `T` if its result is positive or `E` otherwise. |
 | `keep` | derived | `( .. x q -- .. x )` | run q on x, then put back a copy of x on top |
 | `lambda` | primitive adapter | `( P -- )` | Run the program `P`; inside it, `rec` runs `P` again (anonymous recursion). |
 | `loop` | primitive adapter | `( C B -- )` | Repeat: execute `C`, and if its result is positive execute `B` and start again. |
@@ -179,7 +179,7 @@ on the value's size, even though named-stack lookup uses a hash table.
 
 | Name | Type | Effect | Description |
 |---|---|---|---|
-| `catch` | primitive adapter | `( T H -- ... )` | Run `T` and, on error, run `H` with the error on top; without an error `H` is not run. `H` sees the stack as `T` left it when it failed; the library op `try` restores it first. |
+| `catch` | primitive adapter | `( T H -- ... )` | With `S` as the current stack (as for `APPLY`), run `T` and, on error, run `H` with the error on top; without an error `H` is not run. `H` sees the stack as `T` left it when it failed; the library op `try` restores it first. |
 | `rethrow` | primitive adapter | `( E -- )` | Propagate existing error `E` without recording it again. |
 | `throw` | primitive adapter | `( L K -- )` | Raise an error whose kind is the selector `K` (such as `(Type-Error)`) with data list `L`; any other `K` raises `Type-Error`. |
 
@@ -317,7 +317,7 @@ on the value's size, even though named-stack lookup uses a hash table.
 | `drop` | primitive adapter | `( A -- )` | Remove the top value. |
 | `dup` | derived | `( a -- a a )` | duplicate the top element |
 | `lexicon` | primitive adapter | `( -- L )` | Push the list `L` of the selectors of every op that has a stack, that is, every one for which `EXISTS` reports 1, primitives and emptied stacks included, ordered by name. Each selector is a unit containing the op, so it can be used as it is. Filter the list in Bo and map `CLEAR` or `DELETE` over what is left. |
-| `lock` | primitive adapter | `( -- )` | Protect against mutation: it then refuses `PUSH`, `POP`, `CLEAR`, `DELETE` and the like. Locking a locked stack changes nothing. The default stack cannot be locked (`Permission-Error`). |
+| `lock` | primitive adapter | `( -- )` | Protect against mutation: it then refuses `PUSH`, `POP`, `CLEAR`, `DELETE` and the like. Locking a locked stack changes nothing. The current stack, `ROOT` and a stack that a running `APPLY` returns to cannot be locked (`Permission-Error`). |
 | `nip` | derived | `( a b -- b )` | drop the second element |
 | `nop` | derived | `( -- )` | do nothing |
 | `over` | derived | `( a b -- a b a )` | copy the second element on top |

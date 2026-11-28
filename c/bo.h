@@ -17,6 +17,7 @@ typedef uint64_t Val;
 #define OP_TAG 0xFFFD000000000000ULL
 #define TAG_MASK 0xFFFF000000000000ULL
 #define INT_LIMIT 9007199254740992.0 /* 2^53 */
+#define ROOT_NAME "ROOT" /* the op whose stack is current at top level */
 
 typedef struct Code Code;
 typedef struct List {
@@ -83,7 +84,7 @@ typedef struct Native {
 } Native;
 
 typedef struct Stack {
-    Val key; /* the list that names it (0 for the data stack) */
+    Val key; /* the list that names it */
     Val *items;
     size_t len, cap;
     int locked;
@@ -142,15 +143,17 @@ struct Code {
     Instr instrs[];
 };
 
-enum { FR_CODE, FR_BRANCH, FR_CATCH, FR_CALL, FR_END, FR_LAMBDA, FR_LOOP
+enum { FR_CODE, FR_BRANCH, FR_CATCH, FR_CALL, FR_END, FR_LAMBDA, FR_LOOP, FR_CONTEXT
 };
-typedef struct { int kind; size_t idx; Code *code; Val a, b; } Frame;
+/* st: FR_CONTEXT, the stack that becomes current again when the frame ends or is unwound */
+typedef struct { int kind; size_t idx; Code *code; Val a, b; Stack *st; } Frame;
 
 typedef struct { FILE *f; int binary; } Stream;
 
 
 struct Machine {
-    Stack data;
+    Stack *data; /* the current stack, which () selects: the root stack outside any context */
+    Stack *root; /* the stack of ROOT, current at top level */
     Stack **table;
     size_t tcap, tcount;
     Frame *ctl;
@@ -172,6 +175,11 @@ struct Machine {
     Stack *exception;
     Stack *diagnostics;
     Stack *selected;
+    /* while a selector primitive runs: the stack that was current, whether its selector was (),
+       the selector, and whether the primitive made the selected stack current (enter_context) */
+    Stack *caller;
+    int selected_default, entered;
+    Val selector;
     jmp_buf *abort_jmp;
     uint64_t epoch; /* bumped when a specialization dependency may have changed */
     int optimize_instrs;

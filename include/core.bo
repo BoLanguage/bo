@@ -40,13 +40,13 @@
 
 ;abort ( -- ) Abandon the current top-level run.
 (() ABORT) (abort) PUSH
-;apply ( L -- ... ) Execute the elements of list `L` in order.
+;apply ( L -- ... ) Execute the elements of list `L` in order with `S` as the current stack: numbers and lists are pushed onto `S`, and `()` inside `L` (in the default-stack wrappers too) selects `S`. When `L` ends, or an error unwinds it, the stack that was current is current again. With `()`, `L` runs on the current stack.
 (() APPLY) (apply) PUSH
-;call ( SETUP BODY CATCHER CLEANUP -- ... ) Run `SETUP` and `BODY`, then `CLEANUP`; after a body error, run `CATCHER` after cleanup.
+;call ( SETUP BODY CATCHER CLEANUP -- ... ) With `S` as the current stack (as for `APPLY`), run `SETUP` and `BODY`, then `CLEANUP`; after a body error, run `CATCHER` after cleanup.
 (() CALL) (call) PUSH
 ;exit ( C -- ) Terminate with integer exit status `C` from 0 through 255.
 (() EXIT) (exit) PUSH
-;ifte ( I T E -- ... ) Execute `I`, then execute `T` if its result is positive or `E` otherwise.
+;ifte ( I T E -- ... ) With `S` as the current stack (as for `APPLY`), execute `I`, then execute `T` if its result is positive or `E` otherwise.
 (() IFTE) (ifte) PUSH
 ;lambda ( P -- ) Run the program `P`; inside it, `rec` runs `P` again (anonymous recursion).
 (() LAMBDA) (lambda) PUSH
@@ -74,7 +74,7 @@
 
 ;----- Error
 
-;catch ( T H -- ... ) Run `T` and, on error, run `H` with the error on top; without an error `H` is not run. `H` sees the stack as `T` left it when it failed; the library op `try` restores it first.
+;catch ( T H -- ... ) With `S` as the current stack (as for `APPLY`), run `T` and, on error, run `H` with the error on top; without an error `H` is not run. `H` sees the stack as `T` left it when it failed; the library op `try` restores it first.
 (() CATCH) (catch) PUSH
 ;rethrow ( E -- ) Propagate existing error `E` without recording it again.
 (() RETHROW) (rethrow) PUSH
@@ -138,7 +138,7 @@
 (() DROP) (drop) PUSH
 ;lexicon ( -- L ) Push the list `L` of the selectors of every op that has a stack, that is, every one for which `EXISTS` reports 1, primitives and emptied stacks included, ordered by name. Each selector is a unit containing the op, so it can be used as it is. Filter the list in Bo and map `CLEAR` or `DELETE` over what is left.
 (() LEXICON) (lexicon) PUSH
-;lock ( -- ) Protect against mutation: it then refuses `PUSH`, `POP`, `CLEAR`, `DELETE` and the like. Locking a locked stack changes nothing. The default stack cannot be locked (`Permission-Error`).
+;lock ( -- ) Protect against mutation: it then refuses `PUSH`, `POP`, `CLEAR`, `DELETE` and the like. Locking a locked stack changes nothing. The current stack, `ROOT` and a stack that a running `APPLY` returns to cannot be locked (`Permission-Error`).
 (() LOCK) (lock) PUSH
 ;pick ( .. An .. A0 n -- .. An .. A0 An ) Copy the zero-based nth value to the top.
 (() PICK) (pick) PUSH

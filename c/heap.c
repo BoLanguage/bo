@@ -188,7 +188,7 @@ static void mark_stack(Stack *s) {
 /* Called only at the interpreter's safe point, so every live value is reachable from
    the data stack, the named stacks, the control stack or the explicit root vector. */
 void gc_collect(Machine *m) {
-    mark_stack(&m->data);
+    mark_stack(m->data);
     for (size_t b = 0; b < m->tcap; b++)
         for (Stack *s = m->table[b]; s; s = s->chain) mark_stack(s);
     for (size_t i = 0; i < m->ctl_len; i++) {

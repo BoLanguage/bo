@@ -19,7 +19,7 @@ export const REFERENCES = {
     examples: "doc/examples.md",
 };
 const DAY = 24 * 60 * 60 * 1000;
-export const REFERENCE_LIMIT = 15000; // characters of a reference one call returns (the language reference is returned whole)
+export const REFERENCE_LIMIT = 16000; // characters of a reference one call returns (the language reference is returned whole)
 
 /**
  * What makes a puzzle that puzzle, whatever its wording: the solution lines and the setup code with

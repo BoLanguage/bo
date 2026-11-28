@@ -192,8 +192,8 @@ class SelectedStackPrimitives(unittest.TestCase):
     def test_ifte_requires_a_selector_and_respects_named_stacks(self):
         self.assertEqual(run("(1) (11) (22) () IFTE (0) (11) (22) () IFTE"), [11, 22])
         self.assertEqual(
-            run("(1) (WORK) PUSH (11) (WORK) PUSH (22) (WORK) PUSH (WORK) IFTE"),
-            [11],
+            run("(1) (WORK) PUSH (11) (WORK) PUSH (22) (WORK) PUSH (WORK) IFTE (WORK) SNAPSHOT"),
+            [[11]],
         )
         machine = Machine()
         with contextlib.redirect_stderr(io.StringIO()):
@@ -202,8 +202,8 @@ class SelectedStackPrimitives(unittest.TestCase):
     def test_loop_takes_its_programs_from_the_selected_stack(self):
         self.assertEqual(run("0 (dup 3 <) (1 +) () LOOP"), [3])
         self.assertEqual(
-            run("(dup 2 <) (WORK) PUSH (1 +) (WORK) PUSH 0 (WORK) LOOP"),
-            [2],
+            run("0 (WORK) PUSH (dup 2 <) (WORK) PUSH (1 +) (WORK) PUSH (WORK) LOOP (WORK) SNAPSHOT"),
+            [[2]],
         )
         machine = Machine()
         with contextlib.redirect_stderr(io.StringIO()):

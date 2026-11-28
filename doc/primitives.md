@@ -1,8 +1,10 @@
 # Primitives
 
 
-In stack effects, the top is on the right. `D` is the default stack, `s` is
-the consumed stack selector, and `S` is the stack selected by `s`. Thus
+In stack effects, the top is on the right. `D` is the default stack, that is
+the current stack: `ROOT` at top level, or the stack that a running `APPLY`,
+`IFTE`, `LOOP`, `CATCH` or `CALL` selected. `s` is the consumed stack selector,
+and `S` is the stack selected by `s`. Thus
 `D: (s --), S: (A B -- C)` means an ordinary primitive removes the selector
 from the default stack and replaces the operands on the selected stack. Every
 primitive consumes a selector; stack operations show both stack roles
@@ -49,12 +51,12 @@ a primitive's name. The inventory below is generated from
 | Name | Type | Effect | Stack | Description |
 |---|---|---|---|---|
 | `ABORT` | primitive | `D: (s --), S: ( -- )` | `D` (default) | Abandon the current top-level run. |
-| `APPLY` | primitive | `D: (s --), S: (L -- ...)` | `S` (named `s`) | On `S`, execute the elements of list `L` in order. |
-| `CALL` | primitive | `D: (s --), S: (SETUP BODY CATCHER CLEANUP -- ...)` | `S` (named `s`) | On `S`, run `SETUP` and `BODY`, then `CLEANUP`; after a body error, run `CATCHER` after cleanup. |
+| `APPLY` | primitive | `D: (s --), S: (L -- ...)` | `S` (named `s`) | Execute the elements of list `L` in order with `S` as the current stack: numbers and lists are pushed onto `S`, and `()` inside `L` (in the default-stack wrappers too) selects `S`. When `L` ends, or an error unwinds it, the stack that was current is current again. With `()`, `L` runs on the current stack. |
+| `CALL` | primitive | `D: (s --), S: (SETUP BODY CATCHER CLEANUP -- ...)` | `S` (named `s`) | With `S` as the current stack (as for `APPLY`), run `SETUP` and `BODY`, then `CLEANUP`; after a body error, run `CATCHER` after cleanup. |
 | `EXIT` | primitive | `D: (s --), S: (C -- )` | `S` (named `s`) | On `S`, terminate with integer exit status `C` from 0 through 255. |
-| `IFTE` | primitive | `D: (s --), S: (I T E -- ...)` | `S` (named `s`) | On `S`, execute `I`, then execute `T` if its result is positive or `E` otherwise. |
+| `IFTE` | primitive | `D: (s --), S: (I T E -- ...)` | `S` (named `s`) | With `S` as the current stack (as for `APPLY`), execute `I`, then execute `T` if its result is positive or `E` otherwise. |
 | `LAMBDA` | primitive | `D: (P s --), S: ( -- )` | `D` (default) | Run the program `P` in a frame labelled by `s`. The selector is a *virtual* stack selector, a unit containing an op or `()`: it works as a label that is only compared, and no stack is ever created or touched. Inside `P`, `REC` with the same selector runs `P` again. The frame is dropped when `P` ends or an error unwinds it. |
-| `LOOP` | primitive | `D: (s --), S: (C B -- ...)` | `S` (named `s`) | Take `C` and `B` from `S` and repeat: execute `C`, and if its result is positive execute `B` and start again, otherwise stop. The programs run like those of `IFTE`, and the loop leaves no frame that `REC` could find, so a `rec` inside `B` belongs to the enclosing `LAMBDA`. A loop runs in constant control-stack space. |
+| `LOOP` | primitive | `D: (s --), S: (C B -- ...)` | `S` (named `s`) | Take `C` and `B` from `S` and repeat, with `S` as the current stack (as for `APPLY`): execute `C`, and if its result is positive execute `B` and start again, otherwise stop. The programs run like those of `IFTE`, and the loop leaves no frame that `REC` could find, so a `rec` inside `B` belongs to the enclosing `LAMBDA`. A loop runs in constant control-stack space. |
 | `PARALLEL` | primitive | `D: (s --), S: (L Q -- R)` | `S` (named `s`) | On `S`, run quotation `Q` for each item of `L` in isolated workers and collect their final stacks in input order. |
 | `REC` | primitive | `D: (s --), S: ( -- )` | `D` (default) | Run again the program of the innermost running `LAMBDA` whose label is `s`, as a tail call when nothing follows. The selector is a *virtual* stack selector, like that of `LAMBDA`: a label that creates no stack. Without such a frame `REC` raises `Existence-Error`. Recursive file-local ops lower to a labelled `LAMBDA`, so a callback of another recursive op never reaches the wrong frame; `()` is the anonymous label of `lambda` and `rec`. |
 
@@ -73,7 +75,7 @@ a primitive's name. The inventory below is generated from
 
 | Name | Type | Effect | Stack | Description |
 |---|---|---|---|---|
-| `CATCH` | primitive | `D: (s --), S: (T H -- ...)` | `S` (named `s`) | On `S`, run `T` and, on error, run `H` with the error on top; without an error `H` is not run. `H` sees the stack as `T` left it when it failed; the library op `try` restores it first. |
+| `CATCH` | primitive | `D: (s --), S: (T H -- ...)` | `S` (named `s`) | With `S` as the current stack (as for `APPLY`), run `T` and, on error, run `H` with the error on top; without an error `H` is not run. `H` sees the stack as `T` left it when it failed; the library op `try` restores it first. |
 | `RETHROW` | primitive | `D: (s --), S: (E -- )` | `S` (named `s`) | On `S`, propagate existing error `E` without recording it again. |
 | `THROW` | primitive | `D: (s --), S: (L K -- )` | `S` (named `s`) | On `S`, raise an error whose kind is the selector `K` (such as `(Type-Error)`) with data list `L`; any other `K` raises `Type-Error`. |
 
@@ -113,12 +115,12 @@ a primitive's name. The inventory below is generated from
 | Name | Type | Effect | Stack | Description |
 |---|---|---|---|---|
 | `CLEAR` | primitive | `D: (s --), S: (... --)` | `S` (named `s`) | On `S`, remove all values. |
-| `DELETE` | primitive | `D: (s --), S: (... --)` | `S` (named `s`) | On `S`, remove the stack itself, so that `EXISTS` reports 0 for it and its values are lost; pushing to it again creates it anew. The default stack and locked stacks, which include every primitive, cannot be deleted (`Permission-Error`); deleting an unlocked primitive's stack only discards its definitions, and the primitive remains. `CLEAR` only empties a stack, which then continues to exist. |
+| `DELETE` | primitive | `D: (s --), S: (... --)` | `S` (named `s`) | On `S`, remove the stack itself, so that `EXISTS` reports 0 for it and its values are lost; pushing to it again creates it anew. The current stack, `ROOT`, a stack that a running `APPLY` returns to, and locked stacks, which include every primitive, cannot be deleted (`Permission-Error`); deleting an unlocked primitive's stack only discards its definitions, and the primitive remains. `CLEAR` only empties a stack, which then continues to exist. |
 | `DEPTH` | primitive | `D: (s -- n), S: (... -- ...)` | `D`<->`S` (cross-stack) | Count the values on `S` and push the count onto `D`. The count is also 0 for an op that has no stack (`EXISTS` tells it apart from an empty one) and for a primitive, whose stack holds no values. |
 | `DROP` | primitive | `D: (s --), S: (A -- )` | `S` (named `s`) | On `S`, remove the top value. |
 | `EXISTS` | primitive | `D: (s -- 1\|0), S: ( -- )` | `D`<->`S` (cross-stack) | Report whether `S` exists, without creating it. |
 | `LEXICON` | primitive | `D: (s --), S: ( -- L)` | `S` (named `s`) | On `S`, push the list `L` of the selectors of every op that has a stack, that is, every one for which `EXISTS` reports 1, primitives and emptied stacks included, ordered by name. Each selector is a unit containing the op, so it can be used as it is. Filter the list in Bo and map `CLEAR` or `DELETE` over what is left. |
-| `LOCK` | primitive | `D: (s --), S: ( -- )` | `S` (named `s`) | On `S`, protect against mutation: it then refuses `PUSH`, `POP`, `CLEAR`, `DELETE` and the like. Locking a locked stack changes nothing. The default stack cannot be locked (`Permission-Error`). |
+| `LOCK` | primitive | `D: (s --), S: ( -- )` | `S` (named `s`) | On `S`, protect against mutation: it then refuses `PUSH`, `POP`, `CLEAR`, `DELETE` and the like. Locking a locked stack changes nothing. The current stack, `ROOT` and a stack that a running `APPLY` returns to cannot be locked (`Permission-Error`). |
 | `LOCKED` | primitive | `D: (s -- 1\|0), S: ( -- )` | `D`<->`S` (cross-stack) | Report whether `S` is locked, as every primitive's stack is and `LOCK` makes any other: it then refuses `PUSH`, `POP`, `DELETE` and the like. The default stack is not locked, and the result is also 0 for an op that has no stack (`EXISTS` reports 0 for it). |
 | `PICK` | primitive | `D: (s --), S: (.. An .. A0 n -- .. An .. A0 An)` | `S` (named `s`) | On `S`, copy the zero-based nth value to the top. |
 | `POP` | primitive | `D: (s -- A), S: (A --)` | `D`<->`S` (cross-stack) | Remove the top value `A` from `S` and push it onto `D`. |
@@ -162,7 +164,7 @@ modules. `PUSH`, `POP`, `TOP`, and `EXISTS` have no default-stack wrappers
 because they transfer values between stacks or inspect arbitrary stack keys.
 
 Every stack selector must be `()` or a unit containing an op; other values
-raise `Type-Error`. The selector `()` names the default stack. `() POP` leaves its top value
+raise `Type-Error`. The selector `()` names the default (current) stack. `() POP` leaves its top value
 unchanged, `() TOP` duplicates it, and `() SNAPSHOT` and `() DEPTH` inspect the
 stack after consuming the selector. `TOP`, `SNAPSHOT`, and `DEPTH` can inspect
 locked named stacks without changing them.

@@ -18,7 +18,9 @@ class CallAndDiagnostics(unittest.TestCase):
     def test_call_order_and_results(self):
         self.assertEqual(run("(1) (2) (999) (3) call"), [1, 2, 3])
         self.assertEqual(run("(1) (S) PUSH (2) (S) PUSH (3) (S) PUSH "
-                             "(4) (S) PUSH (S) CALL"), [1, 2, 4])
+                             "(4) (S) PUSH (S) CALL"), [])
+        self.assertEqual(run("(1) (S) PUSH (2) (S) PUSH (3) (S) PUSH "
+                             "(4) (S) PUSH (S) CALL (S) SNAPSHOT"), [[1, 2, 4]])
 
     def test_body_failure_runs_cleanup_before_catcher(self):
         data = run("() (MISSING) (42) (17) call (DIAGNOSTICS) SNAPSHOT")

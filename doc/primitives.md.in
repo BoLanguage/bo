@@ -1,8 +1,10 @@
 # Primitives
 
 
-In stack effects, the top is on the right. `D` is the default stack, `s` is
-the consumed stack selector, and `S` is the stack selected by `s`. Thus
+In stack effects, the top is on the right. `D` is the default stack, that is
+the current stack: `ROOT` at top level, or the stack that a running `APPLY`,
+`IFTE`, `LOOP`, `CATCH` or `CALL` selected. `s` is the consumed stack selector,
+and `S` is the stack selected by `s`. Thus
 `D: (s --), S: (A B -- C)` means an ordinary primitive removes the selector
 from the default stack and replaces the operands on the selected stack. Every
 primitive consumes a selector; stack operations show both stack roles
@@ -40,7 +42,7 @@ modules. `PUSH`, `POP`, `TOP`, and `EXISTS` have no default-stack wrappers
 because they transfer values between stacks or inspect arbitrary stack keys.
 
 Every stack selector must be `()` or a unit containing an op; other values
-raise `Type-Error`. The selector `()` names the default stack. `() POP` leaves its top value
+raise `Type-Error`. The selector `()` names the default (current) stack. `() POP` leaves its top value
 unchanged, `() TOP` duplicates it, and `() SNAPSHOT` and `() DEPTH` inspect the
 stack after consuming the selector. `TOP`, `SNAPSHOT`, and `DEPTH` can inspect
 locked named stacks without changing them.

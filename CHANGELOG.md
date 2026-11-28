@@ -6,6 +6,22 @@ a patch bump only fixes or optimizes. The current version lives in the
 `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read 
 for their banner and `--version`.
 
+## 0.4.0 (2026-11-28)
+
+- **Language change:** `APPLY`, `IFTE`, `LOOP`, `CATCH` and `CALL` on a named stack run their
+  programs with that stack as the *current stack*, the one `()` selects: `(1 2 +) (X) PUSH
+  (X) APPLY` leaves `3` on `X`, as `(1 2 +) apply` does on the default stack, and every
+  default-stack wrapper works on `X` meanwhile. When the programs end or an error unwinds them,
+  the stack that was current is current again. Before, they only took their programs from the
+  named stack and ran them on the default stack; `(X) POP apply` still does that.
+- The default stack at top level is the stack of the new kernel op `ROOT`, so `(ROOT) PUSH`
+  and `(ROOT) POP` reach it from inside a context. `ROOT`, the current stack and a stack that a
+  running context returns to cannot be deleted or locked (`Permission-Error`).
+- C runtime: the current stack is a pointer, so a selected primitive no longer swaps stack
+  contents in and out.
+- The language reference that Playground+ returns to agents may now be 16000 characters long
+  (it was 15000), to fit the section on the current stack.
+
 ## 0.3.1 (2026-11-28)
 
 - Playground: a library module loaded at the prompt (`"include/constraint.bo" require`) no

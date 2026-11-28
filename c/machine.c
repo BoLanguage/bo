@@ -9,7 +9,6 @@
 
 static double bo_h_div(double x, double y);
 static double bo_h_idiv(double x, double y);
-static void swap_data(Stack *a, Stack *b);
 
 static Val op_unit(const char *name) { return list_of1(from_op(as_list(str_list(name)))); }
 
@@ -40,8 +39,8 @@ static inline void spush(Stack *s, Val v) {
     if (s->len == s->cap) stack_grow(s);
     s->items[s->len++] = v;
 }
-static inline void data_push(Machine *m, Val v) { spush(&m->data, v); }
-static inline void push_num(Machine *m, double d) { spush(&m->data, from_num(d)); }
+static inline void data_push(Machine *m, Val v) { spush(m->data, v); }
+static inline void push_num(Machine *m, double d) { spush(m->data, from_num(d)); }
 
 static void table_grow(Machine *m) {
     size_t ncap = m->tcap ? m->tcap * 2 : 256;
@@ -117,6 +116,7 @@ static Frame *frame_push(Machine *m, int kind) {
     f->idx = 0;
     f->code = NULL;
     f->a = f->b = 0;
+    f->st = NULL;
     return f;
 }
 
@@ -151,6 +151,50 @@ static void enter(Machine *m, Val el) {
     } else {
         data_push(m, el);
     }
+}
+
+/* ------------------------------------------------------------------ contexts */
+
+/* The current stack stops being current and `back` becomes current again. What was pushed through ()
+   was not recorded, so who pushed its items is no longer known; and code compiled while it changed
+   unseen may depend on it. */
+static void leave_stack(Machine *m, Stack *back) {
+    Stack *s = m->data;
+    if (s != m->root) s->owners_len = 0;
+    if (s->invalidates_code) m->epoch++;
+    m->data = back;
+}
+
+/* Make the selected stack of the running control primitive current for the programs it schedules
+   next; the stack that was current comes back when they end. A tail call reuses the marker of its
+   caller, whose stack is the one to come back to. */
+static void enter_context(Machine *m) {
+    Stack *caller = m->caller, *s = m->selected;
+    if (!caller || caller == s) return;
+    trim(m);
+    if (m->ctl_len > m->base && m->ctl[m->ctl_len - 1].kind == FR_CONTEXT) {
+        if (caller != m->root) caller->owners_len = 0;
+        if (caller->invalidates_code) m->epoch++;
+    } else {
+        frame_push(m, FR_CONTEXT)->st = caller;
+    }
+    if (s->invalidates_code) m->epoch++;
+    m->entered = 1;
+}
+
+/* An error removes the control frames above `to`: the stack current below them becomes current. */
+static void unwind_contexts(Machine *m, size_t to) {
+    for (size_t i = m->ctl_len; i > to; i--)
+        if (m->ctl[i - 1].kind == FR_CONTEXT) leave_stack(m, m->ctl[i - 1].st);
+}
+
+/* whether s is the root, the stack current outside the running primitive, or one a context
+   returns to: it cannot be deleted or locked */
+static int is_context(Machine *m, Stack *s) {
+    if (s == m->root || s == (m->caller ? m->caller : m->data)) return 1;
+    for (size_t i = 0; i < m->ctl_len; i++)
+        if (m->ctl[i].kind == FR_CONTEXT && m->ctl[i].st == s) return 1;
+    return 0;
 }
 
 /* ------------------------------------------------------------------ rendering */
@@ -256,10 +300,11 @@ static Val parallel_abort_error(Machine *m) {
 }
 
 static void parallel_child(Machine *m, Val item, Val quotation, FILE *out) {
-    if (m->selected && m->selected != &m->data)
-        swap_data(&m->data, m->selected);
-    m->selected = NULL;
-    m->data.len = 0;
+    /* a worker starts on a root stack that holds only its item */
+    m->selected = m->caller = NULL;
+    m->entered = 0;
+    m->data = m->root;
+    m->data->len = 0;
     data_push(m, item);
 
     Val marker = list_of1(from_num(0));
@@ -285,10 +330,10 @@ static void parallel_child(Machine *m, Val item, Val quotation, FILE *out) {
     }
     m->abort_jmp = saved_abort;
 
-    if (m->data.len && m->data.items[m->data.len - 1] == marker) {
-        parallel_write(out, 'E', m->data.items[m->data.len - 2]);
+    if (m->data->len && m->data->items[m->data->len - 1] == marker) {
+        parallel_write(out, 'E', m->data->items[m->data->len - 2]);
     } else {
-        parallel_write(out, 'R', list_from(m->data.items, (uint32_t)m->data.len));
+        parallel_write(out, 'R', list_from(m->data->items, (uint32_t)m->data->len));
     }
     m->nroots = root_mark;
 }
@@ -337,8 +382,9 @@ typedef struct { Stack *stack; Val items; int locked; int exists; uint32_t *owne
 typedef struct {
     SavedStack *stacks;
     size_t nstacks;
-    Val data;
-    Stack *selected;
+    Stack *data, *selected, *caller;
+    int selected_default, entered;
+    Val selector;
     size_t ctl_len, base, nstreams, nincluded;
     int handling, line;
     const char *source, *err_where;
@@ -366,9 +412,12 @@ static void machine_save(Machine *m, SavedMachine *sv) {
             sv->stacks[n++] = (SavedStack){s, items, s->locked, s->exists, owners, kept};
         }
     qsort(sv->stacks, n, sizeof(SavedStack), saved_stack_cmp);
-    sv->data = list_from(m->data.items, (uint32_t)m->data.len);
-    root_add(m, sv->data);
+    sv->data = m->data;
     sv->selected = m->selected;
+    sv->caller = m->caller;
+    sv->selected_default = m->selected_default;
+    sv->entered = m->entered;
+    sv->selector = m->selector;
     sv->ctl_len = m->ctl_len; sv->base = m->base;
     sv->handling = m->handling; sv->line = m->line;
     sv->source = m->source; sv->err_where = m->err_where;
@@ -411,8 +460,12 @@ static void machine_restore(Machine *m, const SavedMachine *sv) {
                 s->exists = found->exists; /* a worker may have deleted it */
             } else { s->len = 0; s->locked = 0; s->owners_len = 0; }
         }
-    stack_restore(&m->data, sv->data, 0, NULL, 0);
+    m->data = sv->data;
     m->selected = sv->selected;
+    m->caller = sv->caller;
+    m->selected_default = sv->selected_default;
+    m->entered = sv->entered;
+    m->selector = sv->selector;
     m->ctl_len = sv->ctl_len; m->base = sv->base;
     m->handling = sv->handling; m->line = sv->line;
     m->source = sv->source; m->err_where = sv->err_where;
@@ -592,16 +645,15 @@ static void fail(Machine *m) {
         el = list_from(parts, 5);
         spush(m->diagnostics, el);
     }
-    data_push(m, el);
     for (size_t d = m->ctl_len; d > m->base; d--) {
         if (m->ctl[d - 1].kind == FR_CALL && m->ctl[d - 1].idx == 1) {
             for (size_t i = d; i < m->ctl_len; i++)
                 if (m->ctl[i].kind == FR_END) m->handling = 0;
+            unwind_contexts(m, d);
             m->ctl_len = d;
             Frame *f = &m->ctl[d - 1];
             f->idx = 3;
             f->b = el;
-            m->data.len--;
             push_code(m, as_list(f->a)->items[3]);
             return;
         }
@@ -609,7 +661,9 @@ static void fail(Machine *m) {
             Val h = m->ctl[d - 1].a;
             for (size_t i = d - 1; i < m->ctl_len; i++)
                 if (m->ctl[i].kind == FR_END) m->handling = 0;
+            unwind_contexts(m, d - 1);
             m->ctl_len = d - 1;
+            data_push(m, el);
             enter(m, h);
             return;
         }
@@ -617,17 +671,15 @@ static void fail(Machine *m) {
     if (outer_catcher(m)) {
         for (size_t i = m->base; i < m->ctl_len; i++)
             if (m->ctl[i].kind == FR_END) m->handling = 0;
+        unwind_contexts(m, m->base);
         m->ctl_len = m->base;
-        m->data.len--;
         m->err_original = el;
         m->propagating = 1;
         return;
     }
     Stack *ex = m->exception;
-    if (m->handling || !ex->len) {
-        m->data.len--;
-        default_handler(m, el);
-    }
+    if (m->handling || !ex->len) default_handler(m, el);
+    data_push(m, el);
     m->handling = 1;
     frame_push(m, FR_END);
     enter(m, ex->items[ex->len - 1]);
@@ -641,14 +693,8 @@ static void stack_changed(Machine *m, Stack *s);
 static int n_lock(Machine *m, Val *a);
 static int n_unlock(Machine *m, Val *a);
 
-static void swap_data(Stack *a, Stack *b) {
-    Val *items = a->items; a->items = b->items; b->items = items;
-    size_t len = a->len; a->len = b->len; b->len = len;
-    size_t cap = a->cap; a->cap = b->cap; b->cap = cap;
-}
-
 static int call_native(Machine *m, const Native *nat) {
-    Stack *d = &m->data;
+    Stack *d = m->data;
     int ar = nat->arity;
     if (!nat->transfer) {
         if (!d->len) return bo_err0(m, "Stack-Error", nat->name);
@@ -663,25 +709,37 @@ static int call_native(Machine *m, const Native *nat) {
         if (!is_default && selected->locked &&
             (ar || !strcmp(nat->name, "CLEAR") || !strcmp(nat->name, "DELETE")))
             return bo_err1(m, "Permission-Error", nat->name, selector);
-        if (!is_default) swap_data(d, selected);
+        /* the selected stack is current while the primitive runs; INCLUDE runs nested programs */
+        Stack *outer_caller = m->caller, *outer_selected = m->selected;
+        int outer_default = m->selected_default, outer_entered = m->entered;
+        Val outer_selector = m->selector;
+        m->caller = d;
         m->selected = selected;
-        if (d->len < (size_t)ar) {
-            if (!is_default) swap_data(d, selected);
-            m->selected = NULL;
-            return bo_err0(m, "Stack-Error", nat->name);
+        m->selected_default = is_default;
+        m->selector = selector;
+        m->entered = 0;
+        m->data = selected;
+        int rc;
+        if (selected->len < (size_t)ar) {
+            rc = bo_err0(m, "Stack-Error", nat->name);
+        } else {
+            /* INCLUDE can execute code while the selected stack is current. */
+            if (!is_default) stack_changed(m, selected);
+            Val a[4];
+            selected->len -= ar;
+            for (int i = 0; i < ar; i++) a[i] = selected->items[selected->len + i];
+            rc = nat->fn(m, a);
+            if (rc == 1) {
+                for (int i = 0; i < ar; i++) spush(selected, a[i]);
+                if (!m->err_where) m->err_where = nat->name;
+            }
         }
-        /* INCLUDE can execute code while the selected stack is swapped in. */
-        if (!is_default) stack_changed(m, selected);
-        Val a[4];
-        d->len -= ar;
-        for (int i = 0; i < ar; i++) a[i] = d->items[d->len + i];
-        int rc = nat->fn(m, a);
-        if (rc == 1) {
-            for (int i = 0; i < ar; i++) spush(d, a[i]);
-            if (!m->err_where) m->err_where = nat->name;
-        }
-        if (!is_default) swap_data(d, selected);
-        m->selected = NULL;
+        if (!m->entered) m->data = d;
+        m->caller = outer_caller;
+        m->selected = outer_selected;
+        m->selected_default = outer_default;
+        m->selector = outer_selector;
+        m->entered = outer_entered;
         /* the operation may have moved entries around, so who pushed them is no longer known */
         if (!is_default && selected->owners_len && nat->fn != n_lock && nat->fn != n_unlock)
             selected->owners_len = 0;
@@ -923,8 +981,8 @@ static int site_slow(Machine *m, Instr *ins) {
 }
 
 static int do_branch(Machine *m, Val then, Val otherwise) {
-    if (!m->data.len) return bo_err0(m, "Stack-Error", "IFTE");
-    Val truth = m->data.items[--m->data.len];
+    if (!m->data->len) return bo_err0(m, "Stack-Error", "IFTE");
+    Val truth = m->data->items[--m->data->len];
     if (!is_num(truth)) {
         data_push(m, truth);
         return bo_err1(m, "Type-Error", "IFTE", truth);
@@ -956,10 +1014,11 @@ static void run_loop(Machine *m) {
         switch (f->kind) {
         case FR_CODE: {
             Code *c = f->code;
-            Stack *d = &m->data;
+            Stack *d = m->data;
             size_t i = f->idx, n = (size_t)c->n;
-            /* A frame keeps running its compiled version; stale specialized sites use normal calls. */
-            int stale = c->epoch != m->epoch;
+            /* A frame keeps running its compiled version; stale specialized sites use normal calls.
+               A current stack that specializations depend on changes without stack_changed. */
+            int stale = c->epoch != m->epoch || d->invalidates_code;
             for (;;) {
                 Instr *ins;
                 /* Hot part: literals, jumps and compiler specializations run on the data stack held
@@ -1101,9 +1160,9 @@ static void run_loop(Machine *m) {
                 rc = site_slow(m, ins);
                 if (rc) goto done;
                 if (m->paused) return; /* a BREAKPOINT paused the program: its frames stay */
-                if (ins->tail || m->ctl_len != depth) goto next;
+                if (ins->tail || m->ctl_len != depth || m->data != d) goto next;
                 i++;
-                stale = c->epoch != m->epoch;
+                stale = c->epoch != m->epoch || d->invalidates_code;
             }
         }
         case FR_BRANCH: {
@@ -1114,6 +1173,7 @@ static void run_loop(Machine *m) {
         }
         case FR_CATCH: m->ctl_len--; continue;
         case FR_LAMBDA: m->ctl_len--; continue;
+        case FR_CONTEXT: m->ctl_len--; leave_stack(m, f->st); continue;
         case FR_LOOP: {
             /* idx 0: the condition has just run; idx 1: the body has just run */
             Val cond = f->a, body = f->b;
@@ -1122,7 +1182,7 @@ static void run_loop(Machine *m) {
                 push_code(m, cond);
                 continue;
             }
-            Stack *d = &m->data;
+            Stack *d = m->data;
             if (!d->len) { m->ctl_len--; rc = bo_err0(m, "Stack-Error", "LOOP"); break; }
             Val truth = d->items[--d->len];
             if (!is_num(truth)) {
@@ -1249,7 +1309,7 @@ static int need_list(Machine *m, Val v) { return is_list(v) ? 0 : bo_err1(m, "Ty
 static int get_ref(Machine *m, Val ref, int create, Stack **s, int *is_default) {
     if (!is_list(ref)) return bo_err1(m, "Type-Error", NULL, ref);
     if (as_list(ref)->len == 0) {
-        *s = &m->data;
+        *s = m->data;
         *is_default = 1;
         return 0;
     }
@@ -1286,7 +1346,7 @@ static int n_push(Machine *m, Val *a) {
     if (get_ref(m, a[1], 1, &s, &def)) return 1;
     if (s->locked) return bo_err1(m, "Permission-Error", NULL, a[1]);
     spush(s, a[0]);
-    if (m->cur_file && !def) tag_pushed(s, m->cur_file);
+    if (m->cur_file && !def && s != m->root) tag_pushed(s, m->cur_file);
     stack_changed(m, s);
     return 0;
 }
@@ -1379,8 +1439,9 @@ static int n_lexicon(Machine *m, Val *a) {
    stack, which includes every primitive, cannot be deleted; the locked ones are refused before this. */
 static int n_delete(Machine *m, Val *a) {
     (void)a;
-    if (m->selected == &m->data) return bo_err1(m, "Permission-Error", NULL, list_from(NULL, 0));
-    m->data.len = 0; /* the selected stack's contents: they are swapped in during the call */
+    if (m->selected_default || is_context(m, m->selected))
+        return bo_err1(m, "Permission-Error", NULL, m->selector);
+    m->data->len = 0; /* the selected stack is current during the call */
     m->selected->exists = m->selected->native != NULL; /* a primitive's stack always exists */
     m->epoch++; /* a definition is gone: compiled code must not keep the old one */
     return 0;
@@ -1394,20 +1455,21 @@ static int n_unit(Machine *m, Val *a) {
 static int n_clr(Machine *m, Val *a) {
     (void)a;
     if (m->selected && m->selected->locked) return bo_err0(m, "Permission-Error", NULL);
-    m->data.len = 0;
+    m->data->len = 0;
     return 0;
 }
 
 static int n_lock(Machine *m, Val *a) {
     (void)a;
-    if (!m->selected || m->selected == &m->data) return bo_err1(m, "Permission-Error", NULL, list_from(NULL, 0));
+    if (!m->selected || m->selected_default || is_context(m, m->selected))
+        return bo_err1(m, "Permission-Error", NULL, m->selected ? m->selector : list_from(NULL, 0));
     if (!m->selected->locked) m->selected->locked_by = m->cur_file;
     m->selected->locked = 1;
     return 0;
 }
 static int n_unlock(Machine *m, Val *a) {
     (void)a;
-    if (m->selected && m->selected != &m->data) {
+    if (m->selected && !m->selected_default) {
         m->selected->locked = 0;
         m->selected->locked_by = 0;
     }
@@ -1419,22 +1481,22 @@ static int n_drop(Machine *m, Val *a) { (void)m; (void)a; return 0; }
 static int index_arg(Machine *m, Val n) {
     if (!is_int(n)) return bo_err1(m, "Type-Error", NULL, n);
     double d = as_num(n);
-    if (d < 0 || d >= (double)m->data.len) return bo_err1(m, "Stack-Error", NULL, n);
+    if (d < 0 || d >= (double)m->data->len) return bo_err1(m, "Stack-Error", NULL, n);
     return 0;
 }
 
 static int n_pick(Machine *m, Val *a) {
     if (index_arg(m, a[0])) return 1;
-    data_push(m, m->data.items[m->data.len - 1 - (size_t)as_num(a[0])]);
+    data_push(m, m->data->items[m->data->len - 1 - (size_t)as_num(a[0])]);
     return 0;
 }
 
 static int n_roll(Machine *m, Val *a) {
     if (index_arg(m, a[0])) return 1;
-    size_t pos = m->data.len - 1 - (size_t)as_num(a[0]);
-    Val v = m->data.items[pos];
-    memmove(&m->data.items[pos], &m->data.items[pos + 1], (m->data.len - pos - 1) * sizeof(Val));
-    m->data.items[m->data.len - 1] = v;
+    size_t pos = m->data->len - 1 - (size_t)as_num(a[0]);
+    Val v = m->data->items[pos];
+    memmove(&m->data->items[pos], &m->data->items[pos + 1], (m->data->len - pos - 1) * sizeof(Val));
+    m->data->items[m->data->len - 1] = v;
     return 0;
 }
 
@@ -1557,6 +1619,7 @@ static int n_ratio(Machine *m, Val *a) {
 
 static int n_apply(Machine *m, Val *a) {
     if (need_list(m, a[0])) return 1;
+    enter_context(m);
     enter(m, a[0]);
     return 0;
 }
@@ -1611,6 +1674,7 @@ static int n_rec(Machine *m, Val *a) {
 static int n_ifte(Machine *m, Val *a) {
     for (int i = 0; i < 3; i++)
         if (need_list(m, a[i])) return 1;
+    enter_context(m);
     trim(m);
     Frame *f = frame_push(m, FR_BRANCH);
     f->a = a[1];
@@ -1622,6 +1686,7 @@ static int n_ifte(Machine *m, Val *a) {
 static int n_loop(Machine *m, Val *a) {
     for (int i = 0; i < 2; i++)
         if (need_list(m, a[i])) return 1;
+    enter_context(m);
     trim(m);
     Frame *f = frame_push(m, FR_LOOP);
     f->a = a[0];
@@ -1633,6 +1698,7 @@ static int n_loop(Machine *m, Val *a) {
 static int n_catch(Machine *m, Val *a) {
     for (int i = 0; i < 2; i++)
         if (need_list(m, a[i])) return 1;
+    enter_context(m);
     trim(m);
     Frame *f = frame_push(m, FR_CATCH);
     f->a = a[1];
@@ -1644,6 +1710,7 @@ static int n_call(Machine *m, Val *a) {
     for (int i = 0; i < 4; i++)
         if (need_list(m, a[i])) return 1;
     Val programs = list_from(a, 4);
+    enter_context(m);
     trim(m);
     Frame *f = frame_push(m, FR_CALL);
     f->a = programs;
@@ -2210,7 +2277,7 @@ static void op_restore(Stack *d, Val saved) {
    when it does not leave exactly one number. The stack is restored on failure. */
 static int op_call(Machine *m, Val program, Val marker, Val saved, Val x, Val y,
                           double *out) {
-    Stack *d = &m->data;
+    Stack *d = m->data;
     size_t base = as_list(saved)->len;
     spush(d, x);
     spush(d, y);
@@ -2263,7 +2330,7 @@ static int n_broadcast(Machine *m, Val *a) {
     Val catch_items[4] = {list_of1(op), list_of1(marker), list_from(NULL, 0),
                           from_op(as_list(str_list("CATCH")))};
     Val program = list_from(catch_items, 4);
-    Val saved = list_from(m->data.items, (uint32_t)m->data.len);
+    Val saved = list_from(m->data->items, (uint32_t)m->data->len);
     root_add(m, program);
     root_add(m, saved);
 
@@ -2351,7 +2418,7 @@ static int n_reduce(Machine *m, Val *a) {
     Val catch_items[4] = {list_of1(op), list_of1(marker), list_from(NULL, 0),
                           from_op(as_list(str_list("CATCH")))};
     Val program = list_from(catch_items, 4);
-    Val saved = list_from(m->data.items, (uint32_t)m->data.len);
+    Val saved = list_from(m->data->items, (uint32_t)m->data->len);
     root_add(m, program);
     root_add(m, saved);
 
@@ -2625,7 +2692,8 @@ static void wipe_file(Machine *m, uint32_t file) {
                     m->epoch++;
                 }
             }
-            if (s->exists && s->creator == file && !s->len && !s->locked && !s->native) {
+            if (s->exists && s->creator == file && !s->len && !s->locked && !s->native &&
+                s != m->data && !is_context(m, s)) {
                 s->exists = 0;
                 s->creator = 0;
                 s->owners_len = 0;
@@ -2936,6 +3004,8 @@ void machine_init(Machine *m) {
     m->exception = stack_lookup(m, list_of1(from_op(as_list(str_list("EXCEPTION")))), 2);
     m->diagnostics = stack_lookup(m, list_of1(from_op(as_list(str_list("DIAGNOSTICS")))), 1);
     m->diagnostics->locked = 1;
+    m->root = stack_lookup(m, list_of1(from_op(as_list(str_list(ROOT_NAME)))), 1);
+    m->data = m->root;
     m->optimize_instrs = !getenv("BO_NO_OP_OPTIMIZATIONS");
     m->private_ops = !getenv("BO_NO_PRIVATE");
     m->epoch++;
@@ -2951,8 +3021,10 @@ static int execute_text(Machine *m, const char *text, size_t len, const char *so
     size_t saved_base = m->base, saved_len = m->ctl_len, saved_roots = m->nroots;
     size_t saved_loading = m->nloading;
     uint32_t saved_file = m->cur_file;
+    Stack *saved_data = m->data;
     m->abort_jmp = &jb;
     if (setjmp(jb)) {
+        m->data = saved_data; /* an abort may leave a context */
         unwind_loading(m, saved_loading);
         m->cur_file = saved_file;
         finish_load(m, 0, 1);
@@ -3063,9 +3135,9 @@ static void dump_val(FILE *out, Val v) {
 }
 
 void dump_stack(Machine *m, FILE *out) {
-    for (size_t i = 0; i < m->data.len; i++) {
+    for (size_t i = 0; i < m->root->len; i++) {
         if (i) fputc(' ', out);
-        dump_val(out, m->data.items[i]);
+        dump_val(out, m->root->items[i]);
     }
     fputc('\n', out);
 }
