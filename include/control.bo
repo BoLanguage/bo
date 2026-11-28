@@ -49,6 +49,12 @@ PUSH
     (bi)
 PUSH
 
+;on ( L S -- ... ) run the list L with the stack selected by S as the current stack, as (S) APPLY does after pushing L onto S; with () it runs L on the current stack, like apply
+
+    (dup () = (drop apply) (tuck PUSH APPLY) branch)
+    (on)
+PUSH
+
 ;times ( .. q n -- .. ) run q n times (not at all if n is not positive); q sees the stack below its arguments
 
     (

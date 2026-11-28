@@ -6,6 +6,12 @@ a patch bump only fixes or optimizes. The current version lives in the
 `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read 
 for their banner and `--version`.
 
+## Unreleased
+
+- Added `on` in `include/control.bo`. It runs the list L with the stack selected by S as 
+  the current stack, as (S) APPLY does after pushing L onto S; with () it runs L on the 
+  current stack, like apply.
+
 ## 0.4.0 (2026-11-28)
 
 - **Language change:** `APPLY`, `IFTE`, `LOOP`, `CATCH` and `CALL` on a named stack run their

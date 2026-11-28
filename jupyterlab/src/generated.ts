@@ -252,6 +252,7 @@ export const adapterNames = new Set<string>([
   "try",
   "keep",
   "bi",
+  "on",
   "times",
   "branch",
   "when",

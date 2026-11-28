@@ -110,7 +110,7 @@ See below for the other components and options.
 - Python reference: `.venv/bin/python -m python.bo` (REPL with highlighting), or `.venv/bin/python -m python.bo file.bo`.
 - Unit tests: `.venv/bin/python -m unittest discover tests` (includes the examples and documentation freshness checks).
 - Differential test C vs Python: `make -C c test` (or `.venv/bin/python -m tests.diff_c`).
-- Benchmarks (Python): `.venv/bin/python -m bench.bench`; comparison with other languages: see [benchmarks](doc/benchmarks.md).
+- Benchmarks (Python): `.venv/bin/python -m bench.bench`; micro benchmarks for the Bo standard library (comparison with other languages are not done): see [benchmarks](doc/benchmarks.md).
 - Documentation: `python3 tools/bodoc.py` regenerates the primitive inventory in `doc/primitives.md` and the adapter/library inventory in `doc/library.md`; `--check` only reports staleness. Primitive descriptions and effects live in `include/primitives.json`, while derived-op comments live in the focused `include/` modules.
 - Jupyter: install the `jupyter` extra of `pyproject.toml` with uv (`make deps`), register the kernel with `.venv/bin/python -m python.bo.jupyter --install --user`, and install the local JupyterLab highlighter; see [the notebook guide](doc/notebook.md).
 
@@ -134,7 +134,7 @@ See below for the other components and options.
 
 ## Mascot
 
-Bo's mascot is [Bobo](doc/mascot.md) (top right). 
+Bo's mascot is [Bobo](doc/mascot.md). 
 
 
 ## AI assistance disclosure
