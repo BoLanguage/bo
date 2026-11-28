@@ -24,7 +24,12 @@ test("library stacks are hidden and only counted", async () => {
     const state = bo.state();
     assert.equal(state.status, "idle");
     assert.deepEqual(state.stacks.map((s) => s.origin), ["default"]);
-    assert.equal(state.counts.library, 203); // private ops are left out
+    // The library defines private ops (__name); they are neither counted nor listed.
+    const library = bo.stacks("", { includeEmpty: true }).stacks.filter((s) => s.origin === "library");
+    assert.ok(library.length > 100);
+    assert.equal(state.counts.library, library.length);
+    assert.match(readFileSync(join(root, "include", "control.bo"), "utf8"), /\(__\w+\)/);
+    assert.ok(!library.some((s) => s.name.startsWith("__")));
     assert.ok(state.counts.kernel > 50);
 });
 
