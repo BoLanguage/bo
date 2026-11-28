@@ -7,7 +7,9 @@ the right (the other stacks list their top item first, too).
 
 For longer programs, open the editor: the tab on the left edge of the window (`>`), or pick an
 example or "Write your own". It slides in as a sidebar with a debugger (step by op, by line, or
-by line plus user ops), the op about to run and the nested programs being executed. Drag the
+by line plus user ops), the op about to run and the nested programs being executed. Pause pauses a
+running program, to look around and then step or go on; Abort drops the program and Restart loads it
+again, also while it runs. Drag the
 sidebar's edge to resize it (the width is remembered, double-click resets it). The prompt keeps
 working while a program is paused, evaluating at the pause point, and a breakpoint (`@`) pauses a
 program, from the editor or from the prompt itself (the prompt then turns yellow, and the ops
@@ -23,6 +25,12 @@ except when you ask it to run `1 2 +` for you. An idle visitor sees a quiet "Nee
 near the prompt, but the guide never starts automatically and does not store a preference.
 A shared link carries the program and the standard input text in the URL fragment (nothing is sent
 anywhere); opening it loads them into the editor without running anything.
+
+On a phone (a narrow touch screen, `(max-width: 600px) and (pointer: coarse)` when the page loads) the
+playground is the prompt alone: no editor, so no examples, "Write your own", fast run, editor toggle or
+sharing, and the guide skips them. Puzzles stay, as they are played at the prompt. A shared link runs its
+program at the prompt, as if typed there, with its code shown below it. On any screen, a prompt run that
+has not ended after three seconds turns the send button into a stop button, which replaces the machine.
 
 The program picker has four groups: **New puzzles** and **Past puzzles** (only when a provider supplies
 some, such as Playground+, whose are written for the player), **Practice puzzles** (the playground's own)
@@ -66,7 +74,7 @@ anything typed there. Locked stacks and, for library ops the program redefined, 
 Drop are disabled. Locked stacks have a purple outline and a `locked` badge in their header.
 
 Fast run: Run starts the program on a fresh machine without the stepper, which is faster (about 2x
-on the examples) but can only be paused by a breakpoint (`@`); Stop then restarts the machine. A program already loaded in
+on the examples) but can only be paused by a breakpoint (`@`); while it runs, the Pause button reads Stop and restarts the machine. A program already loaded in
 the stepper (paused) is still finished by Run in the stepper.
 
 The header shows the state: green ready, yellow paused, blue running, red error.
@@ -113,13 +121,15 @@ view function is a component taking its props from the state.
 
 ## What is hidden, and why
 
-The machine marks everything loaded at start (the standard library) as the baseline. A stack is
-shown if it is the default stack, new, or has definitions the baseline does not have (`shadows`).
-Library, kernel and empty stacks are only counted. See `c/debugger.inc`.
+The machine marks everything loaded at start (the standard library) as the baseline. Library files
+loaded later (`"include/constraint.bo" require`) count as library too: what they push is tagged
+with the file. A stack is shown if it is the default stack, new, or has definitions that neither
+the baseline nor a library file put there (`shadows`). Library, kernel and empty stacks are only
+counted. See `c/debugger.inc`.
 
 The library's helpers are private ops (`__name`, owned by the file that defines them): they are real
-ops, counted with the library but never listed, and stepping through a library op shows a helper by
-name. The search for library stacks does not offer them.
+ops, neither listed nor counted (as `LEXICON` leaves them out), and stepping through a library op
+shows a helper by name. The search for library stacks does not offer them.
 
 ## Fonts
 

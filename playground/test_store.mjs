@@ -26,7 +26,7 @@ test("start creates the machine and reports its version", async () => {
     assert.equal(state().ready, true);
     assert.match(state().version, /^\d+\.\d+/);
     assert.equal(state().status, "idle");
-    assert.equal(state().machine.counts.library, 265);
+    assert.equal(state().machine.counts.library, 203); // private ops are left out
 });
 
 test("step on an idle machine loads the program paused before its first op", async () => {
@@ -68,6 +68,28 @@ test("an endless program can be stopped between chunks and then stepped", async 
     assert.ok(state().machine.steps >= 500);
     await actions.step("ignored", 3);
     assert.equal(state().status, "paused");
+});
+
+test("an endless program can be aborted while it runs, without stopping it first", async () => {
+    const { actions, state } = await create({ chunk: 500 });
+    const running = actions.run("(1) (nop) loop");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(state().running, true);
+    await actions.abort();
+    await running;
+    assert.equal(state().running, false);
+    assert.ok(!["paused", "ready"].includes(state().status), state().status);
+});
+
+test("an endless program can be restarted while it runs: loaded again, paused before its first op", async () => {
+    const { actions, state } = await create({ chunk: 500 });
+    const running = actions.run("(1) (nop) loop");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(state().running, true);
+    await actions.restart("(1) (nop) loop");
+    await running;
+    assert.equal(state().running, false);
+    assert.deepEqual([state().status, state().machine.steps], ["paused", 0]);
 });
 
 test("restart resets the machine and the output", async () => {
@@ -358,12 +380,12 @@ test("clearOutput clears the echoed line and the output", async () => {
     assert.equal(state().source, "prompt");
 });
 
-test("kill builds a new client and restarts the machine", async () => {
+test("kill builds a new client and restarts the machine, which is ready, not in error", async () => {
     const { actions, state, clients } = await create();
     await actions.evaluate("1 2");
     await actions.kill();
     assert.equal(clients(), 2);
-    assert.equal(state().error, "machine restarted");
+    assert.equal(state().error, null);
     assert.equal(state().ready, true);
     assert.deepEqual(top(state), []);
 });

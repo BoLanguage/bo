@@ -6,6 +6,29 @@ a patch bump only fixes or optimizes. The current version lives in the
 `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read 
 for their banner and `--version`.
 
+## Unreleased
+
+- Playground: a library module loaded at the prompt (`"include/constraint.bo" require`) no
+  longer fills the stack view. Its stacks count as library stacks, like those of the standard
+  library: hidden and only counted, listed on demand, kept by clearing the stacks and stepped
+  over by the "line + user ops" mode. Private ops (`__name`) are never shown nor counted, as
+  `LEXICON` and the stack listings already left them out.
+- Playground on phones (a narrow touch screen when the page loads): the prompt alone. The
+  editor, the examples, "Write your own", fast run, the editor toggle and sharing are gone,
+  and the guide skips them; puzzles stay. A shared link runs its program at the prompt, with
+  its code shown below it (elsewhere it still only loads into the editor).
+- Playground: a prompt run that has not ended after three seconds turns the send button into a
+  stop button that replaces the machine. The only way out was the editor's "Restart machine",
+  out of reach while the editor is closed. After a restart the user asked for (this button, "Restart
+  machine", stopping a fast run) the status reads "ready", like after Abort, and no longer
+  shows a red error.
+- Playground on touch screens: the stack title bars no longer squeeze the name letter by letter
+  ("default stack"); the quick operations wrap to a second row when there is no room.
+- Playground editor: Abort and Restart can be pressed while a program runs. They were disabled
+  until Stop had paused the program, so ending a run took two buttons. Stop is now called
+  Pause, which is what it does (to inspect, then step or go on); during a fast run, which can
+  only be ended by restarting the machine, it still reads Stop.
+
 ## 0.3.0 (2026-11-28)
 
 - New module `include/constraint.bo`: constraint programming over finite domains, in plain Bo

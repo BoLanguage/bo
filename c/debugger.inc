@@ -53,43 +53,81 @@ void debug_mark_baseline(Machine *m) {
     qsort(baseline, baseline_n, sizeof *baseline, baseline_cmp);
 }
 
-/* kernel: native primitive; library: only definitions the baseline already has, however often;
-   shadows: a changed baseline stack; user: a new stack with contents; empty: nothing to show */
-static const char *stack_origin(Stack *s) {
-    if (!s->len && s->native) return "kernel";
-    BaselineEntry *b = baseline_find(s);
-    if (!s->len) return "empty";
-    if (!b) return "user";
+/* a source file of the library: in the include/ directory of the library home, or of the files
+   embedded in the WebAssembly build, which has no home; never the program being stepped */
+static int library_file(Machine *m, uint32_t id) {
+    if (!id || id > m->nowners || id == m->user_file) return 0;
+    const char *path = m->owners[id - 1];
+    const char *home = m->home ? m->home : "";
+    size_t n = strlen(home);
+    return !strncmp(path, home, n) && !strncmp(path + n, "/include/", 9);
+}
+
+/* item i of s was pushed by loading a library file (as `require` does after the baseline) */
+static int library_item(Machine *m, Stack *s, size_t i) {
+    return i < s->owners_len && library_file(m, s->owners[i]);
+}
+
+/* item i of s is a definition the baseline already has (modules include each other, so a
+   library stack may hold several copies of a definition) */
+static int baseline_item(Stack *s, BaselineEntry *b, size_t i) {
+    if (!b) return 0;
     List *base = as_list(b->items);
-    if (!base->len) return "user";
-    /* modules include each other, so a library stack may hold several copies of a definition */
-    for (size_t i = s->len; i-- > 0;) {
-        uint32_t j = 0;
-        while (j < base->len && !val_equal(s->items[i], base->items[j])) j++;
-        if (j == base->len) return "shadows";
+    for (uint32_t j = 0; j < base->len; j++)
+        if (val_equal(s->items[i], base->items[j])) return 1;
+    return 0;
+}
+
+/* kernel: native primitive; library: only definitions the baseline already has, however often,
+   or that library files loaded later pushed; shadows: a baseline stack the program changed;
+   user: a new stack the program filled; empty: nothing to show */
+static const char *stack_origin(Machine *m, Stack *s) {
+    if (!s->len && s->native) return "kernel";
+    if (!s->len) return "empty";
+    BaselineEntry *b = baseline_find(s);
+    int library = 0, program = 0;
+    for (size_t i = 0; i < s->len; i++) {
+        if (baseline_item(s, b, i) || library_item(m, s, i)) library = 1;
+        else program = 1;
     }
-    return "library";
+    if (!program) return "library";
+    return library || (b && as_list(b->items)->len) ? "shadows" : "user";
 }
 
 /* Empties the default stack and every stack the program made. A library stack the program
-   changed goes back to the library's definitions; library and kernel stacks are untouched. */
+   changed goes back to the library's definitions, with what library files loaded later added to
+   it; library and kernel stacks are untouched. */
 void debug_clear_stacks(Machine *m) {
     m->data.len = 0;
     for (size_t b = 0; b < m->tcap; b++)
         for (Stack *s = m->table[b]; s; s = s->chain) {
-            const char *origin = stack_origin(s);
+            const char *origin = stack_origin(m, s);
+            if (strcmp(origin, "user") && strcmp(origin, "shadows")) continue;
             BaselineEntry *entry = baseline_find(s);
-            if (!strcmp(origin, "user") || !strcmp(origin, "shadows")) {
-                s->len = 0;
-                s->owners_len = 0;
-                if (!entry) s->locked = 0; /* a stack of the program, not the library's */
-            }
-            if (!strcmp(origin, "shadows")) {
+            /* the items library files pushed after the baseline, which stay with their tags */
+            Val *lib = malloc((s->len + 1) * sizeof *lib);
+            uint32_t *libown = malloc((s->len + 1) * sizeof *libown);
+            size_t nlib = 0;
+            for (size_t i = 0; i < s->len; i++)
+                if (library_item(m, s, i) && !baseline_item(s, entry, i)) {
+                    lib[nlib] = s->items[i];
+                    libown[nlib++] = s->owners[i];
+                }
+            s->len = 0;
+            s->owners_len = 0;
+            if (!entry && !nlib) s->locked = 0; /* a stack of the program, not the library's */
+            if (entry) {
                 List *base = as_list(entry->items);
                 stack_reserve(s, base->len);
                 memcpy(s->items, base->items, base->len * sizeof(Val));
                 s->len = base->len;
             }
+            for (size_t k = 0; k < nlib; k++) {
+                spush(s, lib[k]);
+                tag_pushed(s, libown[k]);
+            }
+            free(lib);
+            free(libown);
         }
     m->epoch++; /* definitions changed back: compiled code must not keep the old ones */
 }
@@ -257,7 +295,7 @@ const char *debug_state_json(Machine *m, long max_items, size_t max_chars) {
             buf_str(&o, "{\"op\":");
             json_text(&o, item, max_chars);
             buf_str(&o, ",\"origin\":");
-            json_cstr(&o, literal ? "literal" : st ? stack_origin(st) : "empty");
+            json_cstr(&o, literal ? "literal" : st ? stack_origin(m, st) : "empty");
             buf_str(&o, ",\"literal\":");
             if (literal) json_cstr(&o, is_list(item) ? "list" : "number");
             else buf_str(&o, "null");
@@ -297,8 +335,8 @@ const char *debug_state_json(Machine *m, long max_items, size_t max_chars) {
     size_t nshown = 0, library = 0, kernel = 0, empty = 0;
     for (size_t b = 0; b < m->tcap; b++)
         for (Stack *s = m->table[b]; s; s = s->chain) {
-            if (!s->exists) continue;
-            const char *origin = stack_origin(s);
+            if (!s->exists || stack_is_private(s)) continue; /* LEXICON leaves them out too */
+            const char *origin = stack_origin(m, s);
             if (!strcmp(origin, "library")) library++;
             else if (!strcmp(origin, "kernel")) kernel++;
             else if (!strcmp(origin, "empty")) empty++;
@@ -343,7 +381,7 @@ const char *debug_stacks_json(Machine *m, const char *filter, int include_empty)
     for (size_t b = 0; b < m->tcap; b++)
         for (Stack *s = m->table[b]; s; s = s->chain) {
             if (!s->exists || stack_is_private(s)) continue;
-            const char *origin = stack_origin(s);
+            const char *origin = stack_origin(m, s);
             if (!include_empty && !strcmp(origin, "empty")) continue;
             char *name = stack_name(m, s);
             if (!contains_nocase(name, filter)) { free(name); continue; }
@@ -375,7 +413,7 @@ const char *debug_stack_json(Machine *m, const char *name, long max_items, size_
         buf_str(&o, "null");
         return finish_json(&o);
     }
-    json_stack(&o, m, s, name, s == &m->data ? "default" : stack_origin(s), 1, max_items, max_chars);
+    json_stack(&o, m, s, name, s == &m->data ? "default" : stack_origin(m, s), 1, max_items, max_chars);
     return finish_json(&o);
 }
 
@@ -385,11 +423,7 @@ const char *debug_stack_json(Machine *m, const char *name, long max_items, size_
 
 /* a list read from a file of the library: the include/ directory of the library home */
 static int in_library(Machine *m, Val lst) {
-    uint32_t id = as_list(lst)->owner;
-    if (!id || id > m->nowners || !m->home || id == m->user_file) return 0;
-    const char *path = m->owners[id - 1];
-    size_t n = strlen(m->home);
-    return !strncmp(path, m->home, n) && !strncmp(path + n, "/include/", 9);
+    return m->home && library_file(m, as_list(lst)->owner);
 }
 
 /* a literal, or a call of something other than a kernel primitive or a breakpoint (which pauses
@@ -411,7 +445,7 @@ static int debug_counts(Machine *m, Instr *ins) {
     if (ins->kind == I_PUSH) return 0; /* the modes of the playground step over ops only */
     if (m->step_mode == STEP_OPS || m->step_arm) return 1;
     if (m->step_mode != STEP_USER) return 0;
-    const char *origin = stack_origin(ins->st);
+    const char *origin = stack_origin(m, ins->st);
     return strcmp(origin, "library") && strcmp(origin, "kernel");
 }
 

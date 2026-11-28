@@ -30,9 +30,9 @@
             <option value="user">line + user ops</option>
           </select>
           <button id="run" class="primary" title="Run to the end (Ctrl+Enter)">Run<svg class="bolt" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="currentColor"/></svg></button>
-          <button id="stop" title="Pause a running program" disabled>Stop</button>
+          <button id="stop" title="Pause the running program" disabled>Pause</button>
           <button id="restart" title="Reset the machine and load the program">Restart</button>
-          <button id="abort" title="Drop the loaded program, keeping the stacks">Abort</button>
+          <button id="abort" title="Drop the loaded program, also while it runs, keeping the stacks">Abort</button>
           <button id="kill" class="danger" title="The machine does not respond: replace it" hidden>Restart machine</button>
         </div>
         <div id="editor" class="editor" aria-label="Source code"></div>
@@ -55,10 +55,10 @@
     <header class="top">
       <span class="spacer"></span>
       <label class="example">
-        <span class="sr-only">Example or puzzle</span>
+        <span id="example-label" class="sr-only">Example or puzzle</span>
         <select id="example">
-          <option value="">Example or puzzle&hellip;</option>
-          <option value="own">Write your own</option>
+          <option id="example-none" value="">Example or puzzle&hellip;</option>
+          <option id="example-own" value="own">Write your own</option>
           <optgroup id="puzzles" label="New puzzles" hidden></optgroup>
           <optgroup id="past" label="Past puzzles" hidden></optgroup>
           <optgroup id="practice" label="Practice puzzles"></optgroup>
@@ -85,7 +85,8 @@
             <input id="repl-input" aria-label="Bo code" spellcheck="false" autocomplete="off" autofocus
                    placeholder="Type some Bo, for example 1 2 +">
             <button id="send" class="send" aria-label="Run" title="Run (Enter)">
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <svg class="send-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <svg class="stop-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
             </button>
             <div id="menu" class="menu" role="menu" aria-label="More actions" hidden>
               <button role="menuitem" data-action="onboarding">Start here: a quick tour</button>
@@ -96,7 +97,7 @@
                 <span class="check" aria-hidden="true"></span>Fast run
               </button>
               <button role="menuitem" data-action="editor" id="menu-editor">Show editor</button>
-              <button role="menuitem" data-action="share" title="Copies a link that opens the editor's program and the standard input text">Share the editor's program&hellip;</button>
+              <button role="menuitem" data-action="share" id="menu-share" title="Copies a link that opens the editor's program and the standard input text">Share the editor's program&hellip;</button>
             </div>
           </form>
           <div id="onboarding-invite" class="onboarding-invite" hidden>

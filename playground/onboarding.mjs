@@ -7,13 +7,14 @@ export const STEP_COUNT = 5;
 
 /**
  * What step `index` says and which element it points at, given the page's state:
- * `{stackItems, stackVisible, editorOpen, puzzleActive}`. `arrow` says where the small arrow stands: `side` is the
+ * `{stackItems, stackVisible, editorOpen, puzzleActive, editorAvailable}` (no editor: the page is the prompt alone). `arrow` says where the small arrow stands: `side` is the
  * side of the target it stands on (it points back at the target), `along` where along that side (0 to 1, default
  * the middle); null for no arrow. `helper` is an optional button that does the step's example for the visitor
  * (`fill` puts the expression in the prompt, `run` evaluates it); it is never offered during a puzzle, where
  * running something else would disturb the play.
  */
-export function describeStep(index, { stackItems = 0, stackVisible = false, editorOpen = false, puzzleActive = false } = {}) {
+export function describeStep(index, { stackItems = 0, stackVisible = false, editorOpen = false, puzzleActive = false,
+                                      editorAvailable = true } = {}) {
     const helper = (label, action) => (puzzleActive ? null : { label, action });
     switch (index) {
         case 0:
@@ -39,6 +40,14 @@ export function describeStep(index, { stackItems = 0, stackVisible = false, edit
             };
         }
         case 2:
+            if (!editorAvailable)
+                return {
+                    target: "#repl",
+                    arrow: null,
+                    title: "Define your own ops",
+                    body: "A line can hold a whole program. Push a quotation onto a stack named after an op to define it: (2 *) (double) PUSH, then 7 double.",
+                    helper: null,
+                };
             return editorOpen
                 ? {
                     target: "#next",
@@ -58,8 +67,10 @@ export function describeStep(index, { stackItems = 0, stackVisible = false, edit
             return {
                 target: "#example",
                 arrow: { side: "bottom" },
-                title: "Choose a puzzle or an example",
-                body: "Practice puzzles show their goal beside the prompt; examples open a longer program in the editor. The guide never loads anything for you.",
+                title: editorAvailable ? "Choose a puzzle or an example" : "Choose a puzzle",
+                body: editorAvailable
+                    ? "Practice puzzles show their goal beside the prompt; examples open a longer program in the editor. The guide never loads anything for you."
+                    : "Practice puzzles show their goal beside the prompt, where you solve them. The guide never loads anything for you.",
                 helper: null,
             };
         default:
@@ -67,7 +78,9 @@ export function describeStep(index, { stackItems = 0, stackVisible = false, edit
                 target: "#repl",
                 arrow: { side: "left" }, // beside the + button, at the left end of the prompt
                 title: "Find this guide again here",
-                body: "The + menu also uploads standard input, resets everything, toggles fast run and shares the editor's program. Start here replays this guide.",
+                body: editorAvailable
+                    ? "The + menu also uploads standard input, resets everything, toggles fast run and shares the editor's program. Start here replays this guide."
+                    : "The + menu also uploads standard input and resets everything. Start here replays this guide.",
                 helper: null,
             };
     }

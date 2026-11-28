@@ -33,6 +33,12 @@ const puzzleProvider = config.puzzleProvider ?? createStaticPuzzleProvider(puzzl
 const { actions } = store;
 const isActive = () => ["ready", "paused"].includes(store.getState().status);
 const toast = createToast($("toast"));
+// A phone gets the prompt alone: no editor (with its stepper), no examples (which open in the editor), and a
+// shared program runs at the prompt. Decided once, so that turning the phone does not reshape the page.
+const promptOnly = window.matchMedia("(max-width: 600px) and (pointer: coarse)").matches;
+document.documentElement.classList.toggle("prompt-only", promptOnly);
+// a prompt run that takes this long can be stopped from the prompt (by replacing the machine)
+const STUCK_MS = 3000;
 let onboarding = null;
 const onboardingActivity = () => onboarding?.activity();
 
@@ -94,7 +100,7 @@ const sidebar = createSidebar({
     beforeOpen: () => beforeAction("editor"),
     onChange(open) {
         onboardingActivity();
-        $("menu-editor").textContent = open ? "Hide editor" : "Show editor";
+        $("menu-editor")?.replaceChildren(open ? "Hide editor" : "Show editor");
         if (open) editor.measure();
         if (onboarding) renderOnboarding(onboarding.getState());
     },
@@ -102,6 +108,7 @@ const sidebar = createSidebar({
 });
 
 async function openEditor({ focus = false } = {}) {
+    if (promptOnly) return;
     if (!sidebar.isOpen() && !(await beforeAction("editor"))) return;
     sidebar.open();
     if (focus) requestAnimationFrame(() => editor.focus());
@@ -225,9 +232,15 @@ function render(state) {
     $("run").disabled = state.busy || !state.ready;
     $("run").classList.toggle("fast", state.fastRun);
     $("run").title = state.fastRun ? "Run to the end, fast (Ctrl+Enter)" : "Run to the end (Ctrl+Enter)";
-    $("restart").disabled = state.busy || !state.ready;
-    $("abort").disabled = state.busy || !isActive();
+    // Restart and Abort also interrupt a stepped run (after its current chunk); a fast run never yields
+    $("restart").disabled = state.running ? state.fastRunning : state.busy || !state.ready;
+    $("abort").disabled = state.running ? state.fastRunning : state.busy || !isActive();
+    // a stepped run is paused where it is (to look around, then step or go on); a fast run can only be stopped,
+    // by replacing the machine. Idle, the button names what Run would start: fast only if nothing is loaded.
+    const fast = state.running ? state.fastRunning : state.fastRun && !isActive();
     $("stop").disabled = !state.running;
+    $("stop").textContent = fast ? "Stop" : "Pause";
+    $("stop").title = fast ? "Stop the fast run: restart the machine" : "Pause the running program";
     $("mode").disabled = state.busy;
     $("example").disabled = state.busy;
     $("repl-input").disabled = state.busy || !state.ready;
@@ -235,10 +248,15 @@ function render(state) {
     const debugging = ["paused", "ready"].includes(state.status);
     $("repl").classList.toggle("debugging", debugging);
     $("repl-input").placeholder = promptPlaceholder(state, PROMPT_PLACEHOLDER);
-    $("send").disabled = state.busy || !state.ready;
+    // a run that does not end turns the send button into a stop button: the editor's own may be out of reach
+    const stuck = waiting && Date.now() - state.busySince > STUCK_MS;
+    $("send").disabled = !stuck && (state.busy || !state.ready);
+    $("send").classList.toggle("stop", stuck);
+    $("send").setAttribute("aria-label", stuck ? "Stop: restart the machine" : "Run");
+    $("send").title = stuck ? "Stop: restart the machine" : "Run (Enter)";
     $("plus").disabled = state.busy || !state.ready;
-    $("kill").hidden = !(waiting && Date.now() - state.busySince > 3000);
-    $("menu-fast").setAttribute("aria-checked", String(state.fastRun));
+    $("kill").hidden = !stuck;
+    $("menu-fast")?.setAttribute("aria-checked", String(state.fastRun));
 
     const marker = markerFor(state);
     const key = marker ? `${marker.line}:${marker.kind}:${state.machine?.steps}` : "";
@@ -308,18 +326,24 @@ const promptHistory = createHistory(safeSessionStorage());
 const promptInput = $("repl-input");
 promptInput.addEventListener("input", onboardingActivity);
 
-$("repl").addEventListener("submit", async (event) => {
-    onboardingActivity();
-    event.preventDefault();
-    const code = promptInput.value;
-    if (!code.trim()) return;
-    promptHistory.add(code);
-    promptInput.value = ""; // the text moves below the prompt, which is free for the next one
+/** Runs `code` as if typed at the prompt; a program that exits empties everything. */
+async function runAtPrompt(code) {
     const exited = await actions.evaluate(code);
     if (typeof exited === "number") {
         await startFresh();
         toast(`Exited with status ${exited}. Everything is empty.`);
     }
+}
+
+$("repl").addEventListener("submit", async (event) => {
+    onboardingActivity();
+    event.preventDefault();
+    if ($("send").classList.contains("stop")) return actions.kill("stopped");
+    const code = promptInput.value;
+    if (!code.trim()) return;
+    promptHistory.add(code);
+    promptInput.value = ""; // the text moves below the prompt, which is free for the next one
+    await runAtPrompt(code);
     promptInput.focus();
 });
 
@@ -418,11 +442,17 @@ if (remember.get("bo-fast-run") === "1") actions.setFastRun(true);
 
 // ---------------------------------------------------------------- examples
 
-for (const example of EXAMPLES) {
+for (const example of promptOnly ? [] : EXAMPLES) {
     const option = document.createElement("option");
     option.value = example.file;
     option.textContent = example.title;
     $("examples").append(option);
+}
+if (promptOnly) {
+    // what needs the editor goes: examples open in it, and these menu items act on it
+    for (const id of ["examples", "example-own", "menu-editor", "menu-share", "menu-fast"]) $(id).remove();
+    $("example-none").textContent = "Puzzle\u2026";
+    $("example-label").textContent = "Puzzle";
 }
 
 $("example").addEventListener("change", async (event) => {
@@ -515,23 +545,45 @@ try {
     console.warn(`examples are not available: ${error.message}`);
 }
 
-/** Loads the program in a share link (the URL fragment) into the editor, without running it. */
+/**
+ * Loads the program in a share link (the URL fragment) into the editor, without running it. Without an editor
+ * (prompt only) the program runs at the prompt instead, once the machine is there.
+ */
+let started = false;
+let pendingShared = null;
 async function loadShared() {
     const shared = await readShare(location.hash);
     if (!shared) return;
+    window.history.replaceState(null, "", `${location.pathname}${location.search}`);
+    if (promptOnly) {
+        if (started) await startFresh(); // a link opened in a tab already in use: nothing of before stays
+        loadStdin(shared.input);
+        pendingShared = shared.program;
+        if (started) runShared();
+        return;
+    }
     setDoc(shared.program, true);
     loadStdin(shared.input);
-    window.history.replaceState(null, "", `${location.pathname}${location.search}`);
     openEditor();
     toast("Loaded a shared program into the editor. Step or Run to try it.", { ms: 6000 });
+}
+// not awaited: a program that does not end must not hold up the page (the send button stops it)
+function runShared() {
+    const program = pendingShared;
+    pendingShared = null;
+    if (program === null) return;
+    toast("Running a shared program; its code is shown under the prompt.", { ms: 6000 });
+    runAtPrompt(program);
 }
 // a link pasted into a tab that already shows the playground only changes the fragment
 window.addEventListener("hashchange", loadShared);
 await loadShared();
 
 await actions.start();
+started = true;
 render(store.getState());
-promptInput.focus();
+if (!promptOnly || pendingShared === null) promptInput.focus(); // the keyboard would cover what the program shows
+runShared();
 
 // ---------------------------------------------------------------- the optional guide
 
@@ -548,6 +600,7 @@ function onboardingContext() {
         stackItems: state.machine?.stacks?.[0]?.depth ?? 0,
         stackVisible: state.stacksShown,
         editorOpen: sidebar.isOpen(),
+        editorAvailable: !promptOnly,
         puzzleActive: Boolean(state.puzzleGoal),
     };
 }

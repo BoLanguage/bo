@@ -79,6 +79,14 @@ test("the editor step points at the tab when the editor is closed and at the Nex
     assert.equal(describeStep(2, { editorOpen: true }).arrow.side, "right");
 });
 
+test("without an editor no step points at it or mentions it", () => {
+    for (let step = 0; step < STEP_COUNT; step++) {
+        const { target, title, body } = describeStep(step, { editorAvailable: false });
+        assert.notEqual(target, "#editor-toggle");
+        assert.doesNotMatch(`${title} ${body}`, /editor|example|fast run/i, `step ${step}`);
+    }
+});
+
 test("each step's arrow stands where the guide says", () => {
     assert.equal(describeStep(0).arrow.side, "right", "beside the send button");
     assert.equal(describeStep(3).arrow.side, "bottom", "below the picker");

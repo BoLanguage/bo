@@ -238,6 +238,11 @@ main { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
     :root { --hero-top: 40px; }
 }
 
+/* prompt only (a phone, see app.mjs): no editor sidebar, at any width the phone turns to */
+.prompt-only .sidebar { display: none; }
+.prompt-only .layout { display: block; }
+.prompt-only .content { padding-left: 1rem; padding-right: 1rem; }
+
 /* ---------------------------------------------------------------- 5. header */
 
 /* the "Example..." picker */
@@ -338,6 +343,10 @@ main { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
 .send { right: 0.5rem; background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .plus { left: 0.5rem; border: 0; background: transparent; color: var(--muted); }
 .plus:hover:not(:disabled), .plus[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+/* a prompt run that does not end: the send button stops it */
+.send .stop-icon, .send.stop .send-icon { display: none; }
+.send.stop .stop-icon { display: block; }
+.send.stop { background: var(--danger); border-color: var(--danger); }
 
 /* the "+" drop-down menu */
 .menu {
@@ -479,6 +488,11 @@ h2 { margin: 1rem 0 0.4rem; font-size: 0.8rem; text-transform: uppercase; letter
 .stack:not(.wide) .tool-swap .icon-svg { transform: rotate(90deg); }
 @media (hover: none) {
     .tools { position: static; opacity: 1; pointer-events: auto; background: none; padding: 0; margin-left: auto; }
+    /* the tools always take room: the title bar wraps them to a second row rather than squeeze the name */
+    .stack header { flex-wrap: wrap; row-gap: 0.1rem; }
+    .stack h3 { min-width: min(100%, 7rem); }
+    .stack.wide h3 { flex: none; white-space: nowrap; }
+    .depth, .orientation { white-space: nowrap; }
 }
 /* item count in the title bar, with the +n / -n change since the last action */
 .depth { color: var(--muted); font-size: 0.8rem; }

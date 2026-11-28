@@ -206,7 +206,7 @@ export function createStore(createClient, { files = {}, input = "", chunk = RUN_
     /** Pauses a running program after the current chunk; a fast run is stopped by replacing the machine. */
     stop() {
         stopRequested = true;
-        if (state.fastRunning) return actions.kill("stopped: the machine was restarted");
+        if (state.fastRunning) return actions.kill("stopped");
     },
     /** Empties the default stack and the program's stacks (library stacks it changed are restored), and hides the stacks. */
     clearStacks: () => enqueue(() => observed("clearStacks", {}, async () => {
@@ -263,15 +263,18 @@ export function createStore(createClient, { files = {}, input = "", chunk = RUN_
         await refresh();
         if (!ok) throw new Error("setup failed");
     })),
-    /** Replaces the machine's worker, e.g. when a program got stuck inside a nested run. */
+    /**
+     * Replaces the machine's worker, e.g. when a program got stuck inside a nested run. The user asked for it, so
+     * it is no error: the fresh machine is simply ready. `reason` goes to the observer.
+     */
     kill(reason = "machine restarted") {
         return observed("kill", { reason }, () => {
             client.terminate();
             client = createClient(onOutput);
             stopRequested = true;
             queue = Promise.resolve();
-            set({ busy: false, running: false, fastRunning: false, ready: false, status: "idle", machine: null, fast: null, error: reason });
-            return actions.start().then(() => set({ error: reason }));
+            set({ busy: false, running: false, fastRunning: false, ready: false, status: "idle", machine: null, fast: null });
+            return actions.start();
         });
     },
     setMode: (mode) => set({ mode }),

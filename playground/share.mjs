@@ -1,6 +1,7 @@
 // Sharing the program of the editor (and the standard input text) as a link: the data lives in
 // the URL fragment, compressed when the browser can, so no server is involved. Opening such a
-// link loads the program into the editor but does not run it.
+// link loads the program into the editor but does not run it; on a phone, which has no editor,
+// it runs at the prompt (see app.mjs).
 
 const PARAMETER = "share";
 

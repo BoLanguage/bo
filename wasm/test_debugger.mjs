@@ -24,7 +24,7 @@ test("library stacks are hidden and only counted", async () => {
     const state = bo.state();
     assert.equal(state.status, "idle");
     assert.deepEqual(state.stacks.map((s) => s.origin), ["default"]);
-    assert.equal(state.counts.library, 265);
+    assert.equal(state.counts.library, 203); // private ops are left out
     assert.ok(state.counts.kernel > 50);
 });
 
@@ -56,6 +56,26 @@ test("a private op of a loaded file works there and is out of reach and out of s
     assert.equal(bo.eval("__zz-inc"), false);
     assert.ok(bo.stacks("zz-").stacks.some((s) => s.name === "zz-twice"));
     assert.ok(!bo.stacks("zz-").stacks.some((s) => s.name === "__zz-inc"));
+    const shown = bo.state().stacks.map((s) => s.name);
+    assert.ok(shown.includes("zz-twice") && !shown.includes("__zz-inc"));
+});
+
+test("a library module required later is library: hidden and kept by clearStacks", async () => {
+    const { bo } = await create();
+    const before = bo.state().counts.library;
+    assert.equal(bo.eval('"include/constraint.bo" require'), true);
+    let state = bo.state();
+    assert.deepEqual(state.stacks.map((s) => s.origin), ["default"]);
+    assert.ok(state.counts.library > before);
+    const depth = bo.stack("alldiff").depth;
+    assert.equal(bo.stack("alldiff").origin, "library");
+    bo.eval("(0) (alldiff) PUSH (1) (mine) PUSH");
+    const origins = Object.fromEntries(bo.state().stacks.map((s) => [s.name, s.origin]));
+    assert.deepEqual(origins, { "": "default", alldiff: "shadows", mine: "user" });
+    bo.clearStacks();
+    assert.deepEqual(bo.state().stacks.map((s) => s.origin), ["default"]);
+    assert.deepEqual([bo.stack("alldiff").origin, bo.stack("alldiff").depth], ["library", depth]);
+    assert.equal(bo.stack("mine").origin, "empty");
 });
 
 test("markBaseline treats later definitions as library", async () => {
