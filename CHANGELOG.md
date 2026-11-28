@@ -6,7 +6,7 @@ a patch bump only fixes or optimizes. The current version lives in the
 `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read 
 for their banner and `--version`.
 
-## Unreleased
+## 0.3.1 (2026-11-28)
 
 - Playground: a library module loaded at the prompt (`"include/constraint.bo" require`) no
   longer fills the stack view. Its stacks count as library stacks, like those of the standard
