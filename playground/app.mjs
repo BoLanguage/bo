@@ -200,6 +200,22 @@ function show(container, node) {
     container.hidden = !node;
 }
 
+// The stacks panel is the largest part of the page (thousands of elements for a program with many stacks), so it is
+// rebuilt only when what it shows has changed, not for every line of output.
+let stacksShownFor = null;
+let stacksNode = null;
+function stacksView(state) {
+    const inputs = [state.stacksShown, state.machine, state.previous, state.busy || !state.ready,
+        state.hiddenStacks, state.hiddenStackPrefixes];
+    if (stacksShownFor?.every((value, i) => value === inputs[i])) return stacksNode;
+    stacksShownFor = inputs;
+    stacksNode = state.stacksShown ? stacksPanel(state.machine, state.previous,
+        { onOperation: runStackOperation, disabled: state.busy || !state.ready },
+        state.hiddenStacks, state.hiddenStackPrefixes) : null;
+    show($("stacks"), stacksNode);
+    return stacksNode;
+}
+
 function render(state) {
     $("version").textContent = state.version ? `Bo runtime ${state.version}` : "";
     // hints asked for so far: the puzzle runtime counts them on a hidden stack
@@ -219,10 +235,7 @@ function render(state) {
 
     $("next").replaceChildren(nextPanel(state));
     $("frames").replaceChildren(framesPanel(state.machine));
-    const stacks = state.stacksShown ? stacksPanel(state.machine, state.previous,
-        { onOperation: runStackOperation, disabled: state.busy || !state.ready },
-        state.hiddenStacks, state.hiddenStackPrefixes) : null;
-    show($("stacks"), stacks);
+    const stacks = stacksView(state);
     $("stacks-heading").hidden = !stacks;
     $("content").classList.toggle("has-stacks", Boolean(stacks)); // the space above the title shrinks
     $("library").replaceChildren(...[libraryResults(state.library, actions)].filter(Boolean));
@@ -266,7 +279,21 @@ function render(state) {
     }
 }
 
-store.subscribe(render);
+// While an action runs, its state changes (busy, each line of output, the refreshed machine) are drawn at most once
+// per frame; the change that ends it is drawn at once, so the controls it enables can take the focus right away.
+let renderFrame = 0;
+store.subscribe((state) => {
+    if (state.busy) {
+        renderFrame ||= requestAnimationFrame(() => {
+            renderFrame = 0;
+            render(store.getState());
+        });
+        return;
+    }
+    cancelAnimationFrame(renderFrame);
+    renderFrame = 0;
+    render(state);
+});
 // the busy-too-long button depends on time, not on state changes
 setInterval(() => {
     const state = store.getState();

@@ -6,6 +6,14 @@ a patch bump only fixes or optimizes. The current version lives in the
 `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read 
 for their banner and `--version`.
 
+## Unreleased
+
+- Playground (and Playground+, which uses the same page): commands that print a lot or
+  change many stacks are much faster. While an action runs, the page is redrawn at most
+  once per frame instead of after every state change and every line of output, and the
+  stacks panel is rebuilt only when the stacks shown have changed. In a program with many
+  stacks, a command printing ten lines went from about 1.1 s to about 0.2 s.
+
 ## 0.4.1 (2026-11-30)
 
 - Added `on` in `include/control.bo`. It runs the list L with the stack selected by S as 
