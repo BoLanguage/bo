@@ -1,0 +1,9 @@
+walltime is after 2020:1
+now never goes back:1
+fib 20 =6765
+since that reading:1
+outer interval >= inner interval:1
+average time per run is not negative:1
+and the counter reached:1000
+cputime grows with work:1
+toc without tic:((Stack-Error))

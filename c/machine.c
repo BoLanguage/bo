@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 static double bo_h_div(double x, double y);
@@ -2884,6 +2885,19 @@ static int n_exit(Machine *m, Val *a) {
     exit((int)status);
 }
 
+/* Kind 0 is wall-clock time since the Unix epoch, 1 a monotonic clock, 2 the process CPU time;
+   all in seconds. */
+static int n_time(Machine *m, Val *a) {
+    static const clockid_t clocks[] = {CLOCK_REALTIME, CLOCK_MONOTONIC, CLOCK_PROCESS_CPUTIME_ID};
+    if (!is_int(a[0])) return bo_err1(m, "Type-Error", NULL, a[0]);
+    double kind = as_num(a[0]);
+    if (kind < 0 || kind > 2) return bo_err1(m, "Domain-Error", NULL, a[0]);
+    struct timespec ts;
+    if (clock_gettime(clocks[(int)kind], &ts)) return bo_err1(m, "Evaluation-Error", NULL, a[0]);
+    push_num(m, (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9);
+    return 0;
+}
+
 static int n_abort(Machine *m, Val *a) {
     (void)a;
     if (m->abort_jmp) longjmp(*m->abort_jmp, 1);
@@ -2960,7 +2974,7 @@ static const Native NATIVES[] = {
     {"READ", 1, 0, n_read},     {"WRITE", 2, 0, n_write},       {"INCLUDE", 1, 0, n_include},
     {"INCLUDED", 1, 0, n_included}, {"PARSE", 1, 0, n_parse}, {"CATCH", 2, 0, n_catch}, {"CALL", 4, 0, n_call},
     {"THROW", 2, 0, n_throw}, {"RETHROW", 1, 0, n_rethrow},
-    {"EXIT", 1, 0, n_exit},     {"ABORT", 0, 0, n_abort},
+    {"EXIT", 1, 0, n_exit},     {"ABORT", 0, 0, n_abort},   {"TIME", 1, 0, n_time},
     {"BREAKPOINT", 0, 0, n_breakpoint}, {"STEP", 0, 0, n_step}, {"NEXT", 0, 0, n_next},
     {"CONTINUE", 0, 0, n_continue}, {"STOP", 0, 0, n_stop}, {"BACKTRACE", 0, 0, n_backtrace},
 };

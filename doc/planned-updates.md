@@ -11,6 +11,9 @@ release schedule.
 - **Process parallelism**. `PARALLEL` is implemented. Its process
   startup and data-transfer overhead can outweigh the work for smaller
   workloads; see the [array benchmarks](benchmarks.md#array-parallel-workloads).
+- **Time**. The `TIME` primitive reads a wall-clock, a monotonic or a CPU-time
+  clock in seconds; `include/time.bo` builds `walltime`, `now`, `cputime`,
+  `since`, `tic`/`toc` and `timeit` on it.
 
 ## Possible future work
 
@@ -32,8 +35,10 @@ release schedule.
   system would provide enough benefit over Bo's current convention of plain
   ops in one shared namespace. This is exploratory, not a commitment to implement one;
   see [open questions](open-questions.md).
-- **Time-related ops**. Add ops to deal with time (e.g., a `TIME` or `NOW` primitive
-  than pushes a timestamp, and derived ops such as `tic`/`toc`, or `since`, and `timeit`).
+- **More time ops**. `SLEEP` (pausing a program; it would have to avoid blocking
+  the browser, which has no blocking sleep) and `utc` (splitting a `walltime`
+  reading into calendar date and time, which can be derived in Bo; local time
+  zones would need the runtime) were deferred when `TIME` was added.
 
 
 ### Playground

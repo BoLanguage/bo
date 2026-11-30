@@ -120,7 +120,7 @@ static void check_default_wrappers(Machine *m) {
         {".", "BROADCAST"}, {"..", "REDUCE"}, {"::", "RANGE"},
         {"open", "OPEN"}, {"close", "CLOSE"}, {"read", "READ"}, {"write", "WRITE"},
         {"catch", "CATCH"}, {"call", "CALL"}, {"throw", "THROW"}, {"rethrow", "RETHROW"},
-        {"exit", "EXIT"}, {"abort", "ABORT"},
+        {"exit", "EXIT"}, {"abort", "ABORT"}, {"time", "TIME"},
         {"@", "BREAKPOINT"}, {"step", "STEP"}, {"next", "NEXT"}, {"continue", "CONTINUE"},
         {"stop", "STOP"}, {"backtrace", "BACKTRACE"},
         {"unittype", "UNITTYPE"}, {"selector", "SELECTOR"}, {"name", "NAME"},

@@ -40,6 +40,7 @@ The examples use only the standard library: for example `say`, `sum`, ranges wit
 | `14-bobo.bo` | the mascot drawn as text from a run-length encoded picture (palette lookup with `nth`, `loop`, `foreach`); defines `bobo` and shows it |
 | `15-breeze-hash.bo` | a tribute to Breeze: running code represented as numbers and lists with a `#` operator |
 | `16-constraints.bo` | constraint programming with `include/constraint.bo`: domains, `#=` and friends, `alldiff`, `label`, `solutions`, `delay`; map colouring, SEND + MORE = MONEY, the zebra puzzle |
+| `17-timing.bo` | the clocks of `TIME`: `walltime`, `now`, `cputime`, `since`, nested `tic`/`toc` timers and `timeit` |
 
 `examples/extra/` holds further, smaller programs (many after examples of other languages such as Uiua, and the N-queens and Sudoku solvers `queens.bo` and `sudoku.bo` built on `include/constraint.bo`); they are not tested and have no expected output.
 

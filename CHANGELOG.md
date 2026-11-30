@@ -8,6 +8,13 @@ for their banner and `--version`.
 
 ## Unreleased
 
+- Added the `TIME` primitive `(k -- t)` (default-stack wrapper `time`): the current time in
+  seconds from the wall clock (`0`, since the Unix epoch), a monotonic clock (`1`) or the
+  process CPU time (`2`); another kind raises `Domain-Error`, a non-integer `Type-Error`.
+- Added `include/time.bo`, loaded by `std.bo`: `walltime`, `now` and `cputime` read the
+  three clocks, `since` ( t0 -- dt ) measures from a `now` reading, `tic`/`toc` are nestable
+  timers (`toc` without `tic` raises `Stack-Error`), and `timeit` ( q n -- t ) returns the
+  average seconds per run of `q` over `n` runs. New example `examples/17-timing.bo`.
 - Playground (and Playground+, which uses the same page): commands that print a lot or
   change many stacks are much faster. While an action runs, the page is redrawn at most
   once per frame instead of after every state change and every line of output, and the

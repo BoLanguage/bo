@@ -1,0 +1,40 @@
+"../include/std.bo" require
+
+;Timing. TIME reads one of three clocks, in seconds: walltime is the calendar
+;clock (it can jump when the system clock is set), now is a monotonic clock for
+;measuring intervals, and cputime is the processor time this process has used.
+;Readings differ from run to run, so this example prints properties of them.
+
+"walltime is after 2020:" emits
+walltime 1577836800 > say
+
+;now only means something relative to another reading of it
+"now never goes back:" emits
+now now swap - 0 >= say
+
+;since measures from a reading of now
+((dup 2 <) () (dup 1 - fib swap 2 - fib +) ifte) (fib) PUSH
+now 20 fib "fib 20 =" emits say
+"since that reading:" emits since 0 >= say
+
+;tic and toc keep their start times on a private stack, so timers nest: the
+;outer interval contains the inner one
+tic
+    18 fib drop
+    tic 15 fib drop toc
+toc
+"outer interval >= inner interval:" emits swap >= say
+
+;timeit runs a program n times, as times does, and returns the average time
+;per run; the program sees the stack below the arguments
+0 (1 +) 1000 timeit
+"average time per run is not negative:" emits 0 >= say
+"and the counter reached:" emits say
+
+;cputime counts only the processor time this process uses
+"cputime grows with work:" emits
+cputime 20 fib drop cputime swap - 0 >= say
+
+;toc without a running timer is an error
+"toc without tic:" emits
+(toc) () catch 1 split drop say drop drop

@@ -9,7 +9,7 @@ cannot be confused with the primitive and no spelled twin like `add` is
 defined). Every wrapper is an ordinary, unlocked definition such as
 `(() ADD) (+) PUSH`. Focused library
 modules (`stack`, `logic`, `control`, `math`, `list`, `value`, `dict`, `stream`,
-`io` and `error`) need `core.bo` and define plain lowercase ops
+`io`, `time` and `error`) need `core.bo` and define plain lowercase ops
 directly: for example, `include/list.bo` defines `map`. `include/std.bo` loads
 all the focused modules. `include/constraint.bo` (constraint programming over finite domains, see [constraints](constraint.md)) is not part of `std.bo`: it keeps solver state and defines general names such as `label` and `problem`, so a program loads it explicitly. `require` loads a source file only once: requiring a file that was already loaded does nothing, so modules can list their dependencies freely and a program may require `std.bo` again. A file whose load ended in an error does not count as loaded, so requiring it again after a fix runs it. `include` (the default-stack op of the primitive `INCLUDE`) always executes the file, discarding its private ops first, which is how to reload it; use it only for files that can run twice. On a machine that started with `--bare`, load `core.bo` with `() INCLUDE` first, since `require` is defined there. `PUSH`, `POP`, `TOP`, `SNAPSHOT` and `DEPTH` transfer
 values between named and default stacks.
@@ -44,6 +44,7 @@ Notes on the standard library:
 - The iterating ops (`foreach`, `map`, `filter`, `foldl`, `foldr`, `partition`, `sortby`, `groupby`, `zipwith`, `unfoldl` and `unfoldr`, and `times`, `dip`, `keep` and `bi`) keep their own state off the default stack. Their callback finds the caller's stack right below its arguments, as in Joy and Factor: `0 (1 2 3) (apply +) foreach` leaves `6`, and `10 (1 2 3) (apply over + unit) map` leaves `10 (11 12 13)`. `map` and `filter` take the top that the callback leaves as its result; anything else it leaves, or takes, stays changed on the caller's stack.
 - `puts` returns nothing; `open` takes a mode string ([primitives](primitives.md)); `INPUT`, `OUTPUT`, `PEEK`, `FLUSH`, `SEEK` and friends are not provided yet.
 - `//` is floor division.
+- `Time` ops read the clocks of the `TIME` primitive in seconds: `walltime` is the calendar clock, `now` a monotonic clock for measuring intervals and `cputime` the processor time of the process. `tic`/`toc` keep their start times on a private stack, so timers nest: `tic 1 1000 : sum drop toc` leaves the seconds taken. `timeit` returns the average seconds per run of a program run n times, as `times` runs it.
 - `lambda` and `rec` run a program and re-enter it (anonymous recursion); they wrap the kernel primitives `LAMBDA` and `REC`, see [examples](examples.md).
 
 ### Dictionary keys
@@ -358,6 +359,19 @@ on the value's size, even though named-stack lookup uses a hash table.
 | `strjoin` | derived | `( G sep -- S )` | the strings of the list G joined into one string, with the string sep between them |
 | `strnum` | derived | `( S -- n )` | the number written in the string S, in the syntax of number literals (such as 42, -3.5, 1e3), with optional whitespace around it; any other string raises Domain-Error |
 | `strsplit` | derived | `( S sep -- G )` | the strings between the occurrences of the string sep in the string S, empty ones included; with sep = () (the empty string), the runs of characters that are not spaces, tabs, newlines or other control characters |
+
+### Time
+
+| Name | Type | Effect | Description |
+|---|---|---|---|
+| `cputime` | derived | `( -- t )` | processor time used so far by the running process, in seconds |
+| `now` | derived | `( -- t )` | monotonic time in seconds from an arbitrary origin, for measuring intervals: only differences between two readings are meaningful |
+| `since` | derived | `( t0 -- dt )` | seconds elapsed since t0, a reading of now |
+| `tic` | derived | `( -- )` | start a timer; timers nest, and each toc stops the most recent one still running |
+| `time` | primitive adapter | `( k -- t )` | Return the current time `t` in seconds, as a number with a fraction, from the clock of kind `k`: 0 is wall-clock time since the Unix epoch (1970-01-01 UTC), which can jump when the system clock is set; 1 is a monotonic clock from an arbitrary origin, for measuring intervals; 2 is the processor time used by the running process. Another integer raises `Domain-Error`. |
+| `timeit` | derived | `( .. q n -- .. t )` | run q n times, as times does, and return the average seconds per run; n must be a positive integer |
+| `toc` | derived | `( -- dt )` | stop the most recent timer started by tic and return the seconds elapsed since it started; without one, raise Stack-Error |
+| `walltime` | derived | `( -- t )` | wall-clock time: seconds since the Unix epoch (1970-01-01 UTC), with a fraction; it can jump when the system clock is set, so measure intervals with now |
 
 ### Value
 

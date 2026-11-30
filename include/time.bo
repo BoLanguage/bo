@@ -1,0 +1,66 @@
+"stack.bo" require
+"logic.bo" require
+"control.bo" require
+"value.bo" require
+
+;walltime ( -- t ) wall-clock time: seconds since the Unix epoch (1970-01-01 UTC), with a fraction; it can jump when the system clock is set, so measure intervals with now
+
+    (0 () TIME)
+    (walltime)
+PUSH
+
+;now ( -- t ) monotonic time in seconds from an arbitrary origin, for measuring intervals: only differences between two readings are meaningful
+
+    (1 () TIME)
+    (now)
+PUSH
+
+;cputime ( -- t ) processor time used so far by the running process, in seconds
+
+    (2 () TIME)
+    (cputime)
+PUSH
+
+;since ( t0 -- dt ) seconds elapsed since t0, a reading of now
+
+    (1 () TIME swap -)
+    (since)
+PUSH
+
+;tic ( -- ) start a timer; timers nest, and each toc stops the most recent one still running
+
+    (1 () TIME (__tic) PUSH)
+    (tic)
+PUSH
+
+;toc ( -- dt ) stop the most recent timer started by tic and return the seconds elapsed since it started; without one, raise Stack-Error
+
+    (
+    (__tic) DEPTH 0 =
+        (() (Stack-Error) throw)
+        ((__tic) POP since)
+    branch
+    )
+    (toc)
+PUSH
+
+;timeit ( .. q n -- .. t ) run q n times, as times does, and return the average seconds per run; n must be a positive integer
+
+    (
+        (dup isinteger)
+        ()
+        (unit (Type-Error) throw)
+    ifte
+    dup 1 <
+        (unit (Domain-Error) throw)
+        ()
+    branch
+    (__timeitn) PUSH (__timeitq) PUSH
+    (1 () TIME (__timeit0) PUSH)
+    ((__timeitq) TOP (__timeitn) TOP times (__timeit0) TOP since (__timeitn) TOP /)
+    (rethrow)
+    ((__timeit0) POP drop (__timeitn) POP drop (__timeitq) POP drop)
+    call
+    )
+    (timeit)
+PUSH

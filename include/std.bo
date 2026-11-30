@@ -12,6 +12,7 @@
 "stream.bo" require
 "io.bo" require
 "array.bo" require
+"time.bo" require
 "debug.bo" require
 
 ; The focused modules above define plain lowercase ops directly.

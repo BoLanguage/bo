@@ -25,7 +25,7 @@ WRAPPERS = {
     "^": "POW", "=": "EQUAL", "open": "OPEN", "close": "CLOSE",
     "read": "READ", "write": "WRITE", "catch": "CATCH", "throw": "THROW",
     "call": "CALL", "rethrow": "RETHROW",
-    "exit": "EXIT", "abort": "ABORT", "unittype": "UNITTYPE", "selector": "SELECTOR",
+    "exit": "EXIT", "abort": "ABORT", "time": "TIME", "unittype": "UNITTYPE", "selector": "SELECTOR",
     "name": "NAME", "include": "INCLUDE", "included": "INCLUDED", "parse": "PARSE", "lexicon": "LEXICON",
     "array": "ARRAY", "shape": "SHAPE", "rank": "RANK", "reshape": "RESHAPE",
     "chunk": "CHUNK", "concat": "CONCAT",

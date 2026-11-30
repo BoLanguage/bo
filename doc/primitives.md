@@ -139,6 +139,12 @@ a primitive's name. The inventory below is generated from
 | `READ` | primitive | `D: (s --), S: (H -- c)` | `S` (named `s`) | On `S`, read the next character code from stream `H`, or return -1 at end of file. |
 | `WRITE` | primitive | `D: (s --), S: (c H -- )` | `S` (named `s`) | On `S`, write character code `c` to stream `H`. |
 
+#### Time
+
+| Name | Type | Effect | Stack | Description |
+|---|---|---|---|---|
+| `TIME` | primitive | `D: (s --), S: (k -- t)` | `S` (named `s`) | On `S`, return the current time `t` in seconds, as a number with a fraction, from the clock of kind `k`: 0 is wall-clock time since the Unix epoch (1970-01-01 UTC), which can jump when the system clock is set; 1 is a monotonic clock from an arbitrary origin, for measuring intervals; 2 is the processor time used by the running process. Another integer raises `Domain-Error`. |
+
 #### Value
 
 | Name | Type | Effect | Stack | Description |
@@ -347,3 +353,23 @@ element of an array on the stack by `2`. A zero-sized dimension broadcasts
 with a matching or singleton dimension and produces an empty array. Lists
 are not broadcast operands; `U` must be the selector of an op. Incompatible
 shapes raise `Shape-Error`; operand type errors raise `Type-Error`.
+
+### Time
+
+`TIME` has selected-stack effect `(k -- t)`: it reads one of three clocks and
+returns seconds as a number with a fraction. Kind `0` is wall-clock time since
+the Unix epoch (1970-01-01 UTC); it follows the system clock, so it can jump
+backwards or forwards when that clock is set. Kind `1` is a monotonic clock
+whose origin is arbitrary (often the boot time): only the difference between
+two readings means anything, and it never goes backwards, so it is the clock to
+measure intervals with. Kind `2` is the processor time used so far by the
+running process. Any other kind raises `Domain-Error`, and a non-integer one
+`Type-Error`.
+
+Readings are IEEE-754 doubles, so a wall-clock reading resolves to about a
+quarter of a microsecond; the clocks themselves may be coarser, particularly in
+the browser. The clocks keep running while a program is paused in the
+debugger. Under `PARALLEL`, each worker is a separate process: its CPU time
+counts only its own work, and monotonic readings are meant to be compared within
+one worker. The `Time` library builds `walltime`, `now`, `cputime`, `since`,
+`tic`, `toc` and `timeit` on `TIME`.

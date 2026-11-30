@@ -160,6 +160,11 @@
 ;write ( c H -- ) Write character code `c` to stream `H`.
 (() WRITE) (write) PUSH
 
+;----- Time
+
+;time ( k -- t ) Return the current time `t` in seconds, as a number with a fraction, from the clock of kind `k`: 0 is wall-clock time since the Unix epoch (1970-01-01 UTC), which can jump when the system clock is set; 1 is a monotonic clock from an arbitrary origin, for measuring intervals; 2 is the processor time used by the running process. Another integer raises `Domain-Error`.
+(() TIME) (time) PUSH
+
 ;----- Value
 
 ;= ( A B -- 1|0 ) Compare values structurally.

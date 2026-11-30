@@ -5,6 +5,7 @@ import math
 import multiprocessing
 import os
 import sys
+import time
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
@@ -707,6 +708,7 @@ class Machine:
             "RETHROW": (1, self.n_rethrow),
             "EXIT": (1, self.n_exit),
             "ABORT": (0, self.n_abort),
+            "TIME": (1, self.n_time),
             "BREAKPOINT": (0, self.n_breakpoint),
             "STEP": (0, self.n_resume),
             "NEXT": (0, self.n_resume),
@@ -1618,6 +1620,15 @@ class Machine:
         if not 0 <= status <= 255:
             raise BoError("Domain-Error", [status])
         raise SystemExit(status)
+
+    def n_time(self, kind):
+        """Kind 0 is wall-clock time since the Unix epoch, 1 a monotonic clock, 2 the process CPU
+        time; all in seconds."""
+        if not is_int(kind):
+            raise BoError("Type-Error", [kind])
+        if not 0 <= kind <= 2:
+            raise BoError("Domain-Error", [kind])
+        return [(time.time, time.monotonic, time.process_time)[int(kind)]()]
 
     def n_abort(self):
         raise AbortSignal
