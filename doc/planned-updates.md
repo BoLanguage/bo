@@ -32,15 +32,8 @@ release schedule.
   system would provide enough benefit over Bo's current convention of plain
   ops in one shared namespace. This is exploratory, not a commitment to implement one;
   see [open questions](open-questions.md).
-- **Time-related ops**. Add ops to deal with time (e.g., a `TIME` primitive
-  than pushes a timestamp, and derived ops such as `tic`/`toc` and `timeit`).
-- **Pause execution**. Add a primitive `PAUSE` to pause execution and return to 
-  toplevel, plus a `RESUME` primitive to resume execution. These should also control 
-  the playground switch between Run and Step in the Editor.
-  Notably, these primitives would be "degenerate" like `ABORT` (i.e., they would require 
-  a stack-selector but don't use it). So, the corresponding default-stack adapters 
-  `pause` and `resume` would behave exactly as the primitives, similar to the `abort` wrapper.  
-- **Debugging**. - Add ops for simple debugging features. 
+- **Time-related ops**. Add ops to deal with time (e.g., a `TIME` or `NOW` primitive
+  than pushes a timestamp, and derived ops such as `tic`/`toc`, or `since`, and `timeit`).
 
 
 ### Playground
@@ -50,6 +43,8 @@ release schedule.
   Such implementation would be a nice addition to the PG(+) puzzles.
   For instance, the system can suggest code that the user has to replicate by dragging 
   items on the stack, or vice versa.
+- **Redraw**. The stacks panel is rebuilt when the stacks shown have changed.
+  Rebuilding only the changed stacks would improve page redraw, but that's a big change.
 
 ### Playground+
 
