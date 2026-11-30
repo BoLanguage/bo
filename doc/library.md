@@ -81,10 +81,10 @@ on the value's size, even though named-stack lookup uses a hash table.
 
 | Name | Type | Effect | Description |
 |---|---|---|---|
-| `->` | primitive adapter | `( T I -- x )` | Return the zero-based element at index list `I` of array `T`. |
+| `->` | primitive adapter | `( T I -- x )` | Return the element of array `T` at coordinates `I`, a list with one zero-based index per axis (`()` for a scalar array). |
 | `.` | primitive adapter | `( A B U -- C )` | Apply the binary op held by unit `U` to every pair of elements of numbers or arrays `A` and `B`, aligning shapes from the right. The op runs with the pair on top and must leave exactly one number. |
 | `..` | primitive adapter | `( T axis-or-() U -- x-or-T' )` | Fold array `T` over all axes or along one zero-based axis with the binary op held by unit `U`, from left to right starting at each slice's first element. Each step runs `U` with the accumulator and the next element on top; it must leave exactly one number. An empty slice raises `Domain-Error`. |
-| `<-` | primitive adapter | `( T I x -- T' )` | Return `T` with `x` at zero-based index `I`; `T` remains unchanged. |
+| `<-` | primitive adapter | `( T I x -- T' )` | Return `T` with `x` at coordinates `I`, a list with one zero-based index per axis (`()` for a scalar array); `T` remains unchanged. |
 | `all` | derived | `( T axis-or-() -- b-or-T' )` | test whether every array element is positive, globally or along one axis; an empty slice raises Domain-Error |
 | `any` | derived | `( T axis-or-() -- b-or-T' )` | test whether any array element is positive, globally or along one axis; an empty slice raises Domain-Error |
 | `array` | primitive adapter | `( F Q -- T )` | Validate flat numeric data `F` and shape `Q` and construct array `T`. |
@@ -92,12 +92,15 @@ on the value's size, even though named-stack lookup uses a hash table.
 | `circshift` | derived | `( T n axis -- T' )` | the array T rotated by n places along the zero-based axis: the element at index i moves to index i - n (mod the length of the axis), so a positive n rotates toward the start, as rotate does for lists (MATLAB's circshift goes the other way and counts dimensions from 1) |
 | `concat` | primitive adapter | `( C -- T )` | Concatenate an ordered list of rank-one array chunks. |
 | `dot` | primitive adapter | `( A B -- x )` | Return the dot product of rank-one arrays `A` and `B`. |
+| `eye` | derived | `( n -- M )` | the n-by-n identity matrix: 1 on the main diagonal and 0 elsewhere; n must be a non-negative integer |
+| `fill` | derived | `( Q x -- T )` | the array of shape Q with every element equal to the number x |
 | `flip` | derived | `( V -- V' )` | the elements of the rank-one array V in reverse order |
 | `fliplr` | derived | `( M -- M' )` | the columns of the rank-two array M in reverse order (left to right) |
 | `flipud` | derived | `( M -- M' )` | the rows of the rank-two array M in reverse order (up to down) |
 | `matmul` | primitive adapter | `( A B -- T )` | Multiply rank-two arrays `A` and `B`. |
 | `mean` | primitive adapter | `( T axis-or-() -- x-or-T' )` | Compute the arithmetic mean globally or along one axis. |
 | `median` | primitive adapter | `( T axis-or-() -- x-or-T' )` | Compute the median globally or along one axis. |
+| `ones` | derived | `( Q -- T )` | the array of shape Q with every element 1 |
 | `outer` | primitive adapter | `( A B -- T )` | Return the rank-two outer product of rank-one arrays `A` and `B`. |
 | `rank` | primitive adapter | `( T -- n )` | Return the rank of array `T`. |
 | `reshape` | primitive adapter | `( T Q -- T' )` | Return `T` with shape `Q`; the element count must not change. |
@@ -105,6 +108,7 @@ on the value's size, even though named-stack lookup uses a hash table.
 | `showmatrix` | derived | `( T -- )` | write the rank-two array T one row per line, with spaces between the elements; a rank-one array is written as one row |
 | `table` | derived | `( A B U -- T )` | apply the binary op held by unit U to every element of the rank-one array A paired with every element of the rank-one array B, giving the rank-two array T with a row for each element of A |
 | `transpose` | primitive adapter | `( T -- T' )` | Transpose rank-two array `T`. |
+| `zeros` | derived | `( Q -- T )` | the array of shape Q with every element 0 |
 
 ### Constraint
 

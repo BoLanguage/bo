@@ -34,7 +34,7 @@ a primitive's name. The inventory below is generated from
 | `CHUNK` | primitive | `D: (s --), S: (T n -- C)` | `S` (named `s`) | On `S`, split rank-one array `T` into `n` ordered rank-one array chunks. |
 | `CONCAT` | primitive | `D: (s --), S: (C -- T)` | `S` (named `s`) | On `S`, concatenate an ordered list of rank-one array chunks. |
 | `DOT` | primitive | `D: (s --), S: (A B -- x)` | `S` (named `s`) | On `S`, return the dot product of rank-one arrays `A` and `B`. |
-| `FETCH` | primitive | `D: (s --), S: (T I -- x)` | `S` (named `s`) | On `S`, return the zero-based element at index list `I` of array `T`. |
+| `FETCH` | primitive | `D: (s --), S: (T I -- x)` | `S` (named `s`) | On `S`, return the element of array `T` at coordinates `I`, a list with one zero-based index per axis (`()` for a scalar array). |
 | `MATMUL` | primitive | `D: (s --), S: (A B -- T)` | `S` (named `s`) | On `S`, multiply rank-two arrays `A` and `B`. |
 | `MEAN` | primitive | `D: (s --), S: (T axis-or-() -- x-or-T')` | `S` (named `s`) | On `S`, compute the arithmetic mean globally or along one axis. |
 | `MEDIAN` | primitive | `D: (s --), S: (T axis-or-() -- x-or-T')` | `S` (named `s`) | On `S`, compute the median globally or along one axis. |
@@ -43,7 +43,7 @@ a primitive's name. The inventory below is generated from
 | `REDUCE` | primitive | `D: (s --), S: (T axis-or-() U -- x-or-T')` | `S` (named `s`) | On `S`, fold array `T` over all axes or along one zero-based axis with the binary op held by unit `U`, from left to right starting at each slice's first element. Each step runs `U` with the accumulator and the next element on top; it must leave exactly one number. An empty slice raises `Domain-Error`. |
 | `RESHAPE` | primitive | `D: (s --), S: (T Q -- T')` | `S` (named `s`) | On `S`, return `T` with shape `Q`; the element count must not change. |
 | `SHAPE` | primitive | `D: (s --), S: (T -- Q)` | `S` (named `s`) | On `S`, return the shape list of array `T`. |
-| `STORE` | primitive | `D: (s --), S: (T I x -- T')` | `S` (named `s`) | On `S`, return `T` with `x` at zero-based index `I`; `T` remains unchanged. |
+| `STORE` | primitive | `D: (s --), S: (T I x -- T')` | `S` (named `s`) | On `S`, return `T` with `x` at coordinates `I`, a list with one zero-based index per axis (`()` for a scalar array); `T` remains unchanged. |
 | `TRANSPOSE` | primitive | `D: (s --), S: (T -- T')` | `S` (named `s`) | On `S`, transpose rank-two array `T`. |
 
 #### Control

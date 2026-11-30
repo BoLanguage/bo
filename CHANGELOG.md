@@ -6,11 +6,17 @@ a patch bump only fixes or optimizes. The current version lives in the
 `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read 
 for their banner and `--version`.
 
-## Unreleased
+## 0.4.1 (2026-11-30)
 
 - Added `on` in `include/control.bo`. It runs the list L with the stack selected by S as 
   the current stack, as (S) APPLY does after pushing L onto S; with () it runs L on the 
   current stack, like apply.
+- Added the array constructors `fill` ( Q x -- T ), `zeros` ( Q -- T ), `ones` ( Q -- T )
+  and `eye` ( n -- M ) in `include/array.bo`. They accept any shape, including the scalar
+  shape `()` and shapes with a zero dimension; `fill` raises `Type-Error` for a non-numeric
+  `x`, and `eye` raises `Type-Error` for a non-integer `n` and `Domain-Error` for a negative one.
+- Clarified the descriptions of `FETCH`/`->` and `STORE`/`<-`: `I` is a list of coordinates,
+  one zero-based index per axis (`()` for a scalar array), not a linear index.
 
 ## 0.4.0 (2026-11-28)
 

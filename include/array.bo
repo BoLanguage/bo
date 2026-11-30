@@ -3,6 +3,49 @@
 "list.bo" require
 "io.bo" require
 "control.bo" require
+"value.bo" require
+
+;fill ( Q x -- T ) the array of shape Q with every element equal to the number x
+
+    (
+        (dup isnumber)
+        ()
+        (unit (Type-Error) throw)
+    ifte
+    swap dup product 1 1 rot :: swap array
+    swap (nip) .
+    )
+    (fill)
+PUSH
+
+;zeros ( Q -- T ) the array of shape Q with every element 0
+
+    (0 fill)
+    (zeros)
+PUSH
+
+;ones ( Q -- T ) the array of shape Q with every element 1
+
+    (1 fill)
+    (ones)
+PUSH
+
+;eye ( n -- M ) the n-by-n identity matrix: 1 on the main diagonal and 0 elsewhere; n must be a non-negative integer
+
+    (
+        (dup isinteger)
+        ()
+        (unit (Type-Error) throw)
+    ifte
+    dup 0 <
+        (unit (Domain-Error) throw)
+        ()
+    branch
+    0 1 rot 1 - :: dup len unit array
+    dup (=) table
+    )
+    (eye)
+PUSH
 
 ;any ( T axis-or-() -- b-or-T' ) test whether any array element is positive, globally or along one axis; an empty slice raises Domain-Error
 

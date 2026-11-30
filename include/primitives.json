@@ -326,7 +326,7 @@
       "type": "primitive",
       "effect": "D: (s --), S: (T I -- x)",
       "stack": "`S` (named `s`)",
-      "description": "On `S`, return the zero-based element at index list `I` of array `T`."
+      "description": "On `S`, return the element of array `T` at coordinates `I`, a list with one zero-based index per axis (`()` for a scalar array)."
     },
     {
       "name": "STORE",
@@ -334,7 +334,7 @@
       "type": "primitive",
       "effect": "D: (s --), S: (T I x -- T')",
       "stack": "`S` (named `s`)",
-      "description": "On `S`, return `T` with `x` at zero-based index `I`; `T` remains unchanged."
+      "description": "On `S`, return `T` with `x` at coordinates `I`, a list with one zero-based index per axis (`()` for a scalar array); `T` remains unchanged."
     },
     {
       "name": "CHUNK",

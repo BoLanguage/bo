@@ -419,6 +419,18 @@ class OpExecution(unittest.TestCase):
             with self.subTest(code=code):
                 self.assertEqual(run(code, standard_library=True)[-1][0], [Op("Domain-Error")])
 
+    def test_array_constructors_fill_zeros_ones_and_eye(self):
+        self.assertEqual(run("() zeros (0) zeros (2 0) zeros (3) ones (2 3 2) zeros (2 2) -1.5 fill "
+                             "0 eye 1 eye 3 eye", standard_library=True),
+                         [[[0], []], [[], [0]], [[], [2, 0]], [[1, 1, 1], [3]], [[0] * 12, [2, 3, 2]],
+                          [[-1.5] * 4, [2, 2]], [[], [0, 0]], [[1], [1, 1]],
+                          [[1, 0, 0, 0, 1, 0, 0, 0, 1], [3, 3]]])
+        for code, error in (("((2) (x) fill) () catch", "Type-Error"), ("((-1) zeros) () catch", "Domain-Error"),
+                            ("((2.5) ones) () catch", "Type-Error"), ("(1.5 eye) () catch", "Type-Error"),
+                            ("(-1 eye) () catch", "Domain-Error")):
+            with self.subTest(code=code):
+                self.assertEqual(run(code, standard_library=True)[-1][0], [Op(error)])
+
     def test_incr_counts_and_rejects_a_key_that_does_not_hold_a_number(self):
         self.assertEqual(run("(N) incr (N) incr N 2.5 (D) set (D) incr D 1 (E) PUSH 7 (E) PUSH (E) incr (E) SNAPSHOT",
                              standard_library=True), [2, 3.5, [8]], "incr makes the result the only value, as set does")

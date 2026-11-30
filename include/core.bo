@@ -3,13 +3,13 @@
 
 ;----- Array
 
-;-> ( T I -- x ) Return the zero-based element at index list `I` of array `T`.
+;-> ( T I -- x ) Return the element of array `T` at coordinates `I`, a list with one zero-based index per axis (`()` for a scalar array).
 (() FETCH) (->) PUSH
 ;. ( A B U -- C ) Apply the binary op held by unit `U` to every pair of elements of numbers or arrays `A` and `B`, aligning shapes from the right. The op runs with the pair on top and must leave exactly one number.
 (() BROADCAST) (.) PUSH
 ;.. ( T axis-or-() U -- x-or-T' ) Fold array `T` over all axes or along one zero-based axis with the binary op held by unit `U`, from left to right starting at each slice's first element. Each step runs `U` with the accumulator and the next element on top; it must leave exactly one number. An empty slice raises `Domain-Error`.
 (() REDUCE) (..) PUSH
-;<- ( T I x -- T' ) Return `T` with `x` at zero-based index `I`; `T` remains unchanged.
+;<- ( T I x -- T' ) Return `T` with `x` at coordinates `I`, a list with one zero-based index per axis (`()` for a scalar array); `T` remains unchanged.
 (() STORE) (<-) PUSH
 ;array ( F Q -- T ) Validate flat numeric data `F` and shape `Q` and construct array `T`.
 (() ARRAY) (array) PUSH
