@@ -6,7 +6,7 @@ a patch bump only fixes or optimizes. The current version lives in the
 `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read 
 for their banner and `--version`.
 
-## Unreleased
+## 0.4.2 (2026-12-01)
 
 - Added the `TIME` primitive `(k -- t)` (default-stack wrapper `time`): the current time in
   seconds from the wall clock (`0`, since the Unix epoch), a monotonic clock (`1`) or the
