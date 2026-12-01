@@ -10,7 +10,7 @@ make -C c wasm                   # builds wasm/build/bo-core.mjs and bo-core.was
 
 | File | Role |
 |---|---|
-| `bo.mjs` | The wrapper: `createBo({onOutput, autoload, input})` makes an isolated machine with `eval`, `include`, `writeFile`, `setInput`, `clearStacks`, the step debugger (`debug.load/step/run/abort`) and state inspection for a visualizer (`state()`, `stacks()`, `stack()`). The comments in the file describe each. |
+| `bo.mjs` | The wrapper: `createBo({onOutput, autoload, input, onDisplay})` makes an isolated machine with `eval`, `include`, `writeFile`, `setInput`, `clearStacks`, the step debugger (`debug.load/step/run/abort`) and state inspection for a visualizer (`state()`, `stacks()`, `stack()`). The comments in the file describe each. |
 | `build/` | The Emscripten output (`bo-core.mjs`, `bo-core.wasm`); it embeds `include/`. Not in git. |
 | `test_examples.mjs` | The examples under WebAssembly. |
 | `test_debugger.mjs` | Stepping, state, baseline classification. |

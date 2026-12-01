@@ -1,7 +1,7 @@
 // Tests for the pure helpers of views.mjs (no DOM needed).
 // Usage: node playground/test_views.mjs
 import assert from "node:assert/strict";
-import { hintSummary, inlineCodeParts, promptPlaceholder, splitItems, textHint, visibleStacks } from "./views.mjs";
+import { hintSummary, htmlDocument, inlineCodeParts, promptPlaceholder, splitItems, textHint, visibleStacks } from "./views.mjs";
 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
@@ -73,6 +73,13 @@ test("visibleStacks hides named stacks but keeps the default stack", () => {
     assert.deepEqual(visibleStacks(stacks, ["puzzle.solution"]).map((stack) => stack.name), ["", "answer"]);
     assert.deepEqual(visibleStacks(stacks, [""]).map((stack) => stack.name), ["", "answer", "puzzle.solution"]);
     assert.deepEqual(visibleStacks(stacks, [], ["puzzle."]).map((stack) => stack.name), ["", "answer"]);
+});
+
+test("the HTML of display comes after a policy that blocks scripts and requests", () => {
+    const doc = htmlDocument("<meta http-equiv='Content-Security-Policy' content='default-src *'><b>x</b>");
+    const policy = doc.indexOf("Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'");
+    assert.ok(policy > 0, doc);
+    assert.ok(policy < doc.indexOf("<b>x</b>"), "a policy only restricts what comes after it, and a later one cannot loosen it");
 });
 
 let failed = 0;

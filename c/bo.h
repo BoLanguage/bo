@@ -222,6 +222,7 @@ enum { STEP_OPS, STEP_LINES, STEP_USER, STEP_RUN, STEP_INTO, STEP_OVER, STEP_OPS
 enum { RESUME_NONE, RESUME_STEP, RESUME_NEXT, RESUME_CONTINUE, RESUME_STOP };
 enum { DEBUG_FAST = 1, DEBUG_SCRATCH = 2 }; /* debug_begin flags */
 int debug_begin(Machine *m, const char *text, int flags);
+int debug_begin_file(Machine *m, const char *text, int flags, const char *name);
 int debug_step(Machine *m, long budget, int mode);
 int debug_step_host(Machine *m, long budget, int mode);
 /* Prompt of a paused program: run a line at the pause point, carry out the resume request it

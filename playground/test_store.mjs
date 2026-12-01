@@ -29,6 +29,28 @@ test("start creates the machine and reports its version", async () => {
     assert.ok(state().machine.counts.library > 100);
 });
 
+test("display sends its HTML as an entry of its own, in order with the text", async () => {
+    const { actions, state } = await create();
+    await actions.evaluate('"before " emits "plain" "<b>one</b>" display "" "<i>two</i>" display "after" says');
+    assert.deepEqual(state().output, [
+        { stream: "stdout", text: "before " },
+        { stream: "html", text: "<b>one</b>" },
+        { stream: "html", text: "<i>two</i>" },
+        { stream: "stdout", text: "after\n" },
+    ]);
+    assert.ok(!state().machine.stacks.some((s) => s.name === "display"), "the playground's display is library");
+});
+
+test("the editor's program is a source file: its private ops are hidden and its own", async () => {
+    const { actions, state } = await create();
+    await actions.run("(dup *) (__sq) PUSH\n(__sq 1 +) (sq1) PUSH");
+    assert.deepEqual(state().machine.stacks.map((s) => s.name), ["", "sq1"]);
+    await actions.evaluate("3 sq1");
+    assert.deepEqual(top(state), ["10"]);
+    await actions.evaluate("__sq");
+    assert.match(state().output.at(-1).text, /Existence-Error \(EXECUTE\) \(\(__sq\)\)/);
+});
+
 test("step on an idle machine loads the program paused before its first op", async () => {
     const { actions, state } = await create();
     await actions.step("1 2 +");
@@ -210,6 +232,19 @@ test("step and its commands are errors at the prompt when nothing is paused", as
     await actions.evaluate("step");
     assert.match(state().output.map((o) => o.text).join(""), /Debug-Error \(STEP\)/);
     assert.equal(state().status, "idle");
+});
+
+test("a prompt evaluation keeps the previous output until it prints, and clears it if it prints nothing", async () => {
+    const { store, actions, state } = await create();
+    await actions.evaluate('"one" says');
+    const seen = [];
+    const unsubscribe = store.subscribe((s) => seen.push(s.output.map((o) => o.text).join("")));
+    await actions.evaluate('"two" says');
+    unsubscribe();
+    assert.ok(!seen.includes(""), `the output was never empty in between: ${JSON.stringify(seen)}`);
+    assert.equal(state().output.map((o) => o.text).join(""), "two\n");
+    await actions.evaluate("1 2 +");
+    assert.deepEqual(state().output, []);
 });
 
 test("each prompt evaluation replaces the output of the previous one", async () => {

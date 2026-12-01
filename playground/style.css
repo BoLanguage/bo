@@ -377,9 +377,14 @@ main { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
 .echo .note { font-family: system-ui, sans-serif; font-style: italic; }
 
 /* program output under the prompt (errors in red) */
-.output-box { margin-top: 0.3rem; padding: 0.4rem 1.4rem; text-align: left; max-height: 260px; overflow: auto; }
+.output-box { margin-top: 0.3rem; padding: 0.4rem 1.4rem; text-align: left; max-height: 260px; overflow: auto; position: relative; }
+/* a new output whose frames are still loading, laid out at the same width behind the one shown (see outputView) */
+.output.loading { position: absolute; top: 0.4rem; left: 1.4rem; right: 1.4rem; visibility: hidden; }
 .output { margin: 0; white-space: pre-wrap; word-break: break-word; font-size: 13px; }
 .output .stderr { color: var(--danger); }
+/* the output of `display`: a frame as tall as its content (see fitFrame), on the page's background */
+.output iframe.html { display: block; width: 100%; height: 0; border: 0; color-scheme: light; }
+.output-box:has(iframe.html) { max-height: min(70vh, 640px); }
 /* the "Clear" link under the output (look: button.link) */
 .clear-row { padding: 0 1.4rem; text-align: right; }
 
@@ -462,6 +467,7 @@ h2 { margin: 1rem 0 0.4rem; font-size: 0.8rem; text-transform: uppercase; letter
 .stacks-section > h2 { margin-top: 0; }
 .stacks { display: grid; gap: 0.8rem; }   /* the default stack strip, then the columns */
 /* the program's stacks: as many columns as fit, each at least 190px wide */
+.columns[hidden] { display: none; }
 .columns { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0.7rem; align-items: start; }
 /* one stack card (.wide is the default stack's strip); its border and title take the origin colour */
 .stack { min-width: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); overflow: hidden; }

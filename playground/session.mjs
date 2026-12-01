@@ -4,7 +4,8 @@
 import { createBo } from "../wasm/bo.mjs";
 
 /**
- * @param {(text: string, stream: "stdout"|"stderr") => void} onOutput
+ * @param {(text: string, stream: "stdout"|"stderr"|"html") => void} onOutput receives the program's
+ *   output; "html" is the HTML of one `display`, which the page must render isolated.
  */
 export function createSession(onOutput) {
     let bo = null;
@@ -21,7 +22,7 @@ export function createSession(onOutput) {
         async init({ files: newFiles = files, input: newInput = input, autoload = "include/std.bo" } = {}) {
             files = newFiles;
             input = newInput;
-            bo = await createBo({ onOutput, autoload, input });
+            bo = await createBo({ onOutput, autoload, input, onDisplay: (html) => onOutput(html, "html") });
             for (const [path, text] of Object.entries(files)) bo.writeFile(path, text);
             return { version: bo.version };
         },
@@ -38,7 +39,7 @@ export function createSession(onOutput) {
         async markBaseline() {
             need().markBaseline();
         },
-        /** `options` are `fast` and `scratch` (see debug.load in wasm/bo.mjs). */
+        /** `options` are `fast`, `scratch` and `file` (see debug.load in wasm/bo.mjs). */
         async debugLoad(code, options = {}) {
             return need().debug.load(code, options);
         },

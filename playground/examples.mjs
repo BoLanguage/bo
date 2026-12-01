@@ -19,5 +19,6 @@ export const EXAMPLES = [
     { file: "15-breeze-hash.bo", title: "A tribute to Breeze's # operator" },
     { file: "16-constraints.bo", title: "Constraint programming: SEND+MORE, zebra, map colouring" },
     { file: "17-timing.bo", title: "Timing: clocks, tic/toc, timeit" },
+    { file: "18-chess.bo", title: "Chess: play at the prompt, replay famous games" },
 ];
 

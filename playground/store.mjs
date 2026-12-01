@@ -7,6 +7,9 @@
 // An optional `onEvent` observer receives one event per user-facing action (see createStore); the
 // playground itself does not use it. It is how an application built on the playground records play.
 
+// The editor's program is loaded as this source file, so that its private ops are its own, as in a file run by
+// c/bo; prompt lines are not, as at the REPL. Relative paths in it resolve as before, from "/".
+export const PROGRAM_FILE = "editor.bo";
 export const RUN_CHUNK = 20000; // ops per chunk when running; the page stays responsive between chunks
 const MAX_OUTPUT = 2000;
 const STATE_OPTIONS = { maxItems: 200, maxChars: 160 };
@@ -43,7 +46,7 @@ export function createStore(createClient, { files = {}, input = "", chunk = RUN_
         puzzleFreeHints: 0,
         puzzleTitle: null,
         previous: null, // the machine state before the last action, to mark what changed
-        output: [], // {stream, text}
+        output: [], // {stream, text}; stream "html" is one `display`, never joined with the next
         source: "prompt", // what the output and echo belong to: "prompt" | "program"
         echo: "", // the text last evaluated from the prompt
         fastRun: false, // Run starts programs without the stepper (see runFast)
@@ -59,17 +62,22 @@ export function createStore(createClient, { files = {}, input = "", chunk = RUN_
     const listeners = new Set();
     let stopRequested = false;
     let queue = Promise.resolve();
+    // A prompt evaluation replaces the output, but only once it prints something: the previous output (a chess
+    // board, say) stays in place while the new one is computed, instead of disappearing until then.
+    let staleOutput = false;
 
     const set = (patch) => {
+        if ("output" in patch) staleOutput = false;
         state = { ...state, ...patch };
         for (const listener of listeners) listener(state);
     };
     const onOutput = (text, stream) => {
-        const last = state.output[state.output.length - 1];
+        const current = staleOutput ? [] : state.output;
+        const last = current[current.length - 1];
         const output =
-            last && last.stream === stream && !last.text.endsWith("\n")
-                ? [...state.output.slice(0, -1), { stream, text: last.text + text }]
-                : [...state.output, { stream, text }];
+            last && last.stream === stream && stream !== "html" && !last.text.endsWith("\n")
+                ? [...current.slice(0, -1), { stream, text: last.text + text }]
+                : [...current, { stream, text }];
         set({ output: output.slice(-MAX_OUTPUT) });
     };
     let client = createClient(onOutput);
@@ -120,7 +128,7 @@ export function createStore(createClient, { files = {}, input = "", chunk = RUN_
     const startProgram = async (code) => {
         await initMachine();
         set({ output: [], source: "program", fast: null });
-        if (await client.debugLoad(code)) await client.debugStep(0, state.mode);
+        if (await client.debugLoad(code, { file: PROGRAM_FILE })) await client.debugStep(0, state.mode);
         await refresh();
         return ACTIVE.has(state.status);
     };
@@ -190,7 +198,7 @@ export function createStore(createClient, { files = {}, input = "", chunk = RUN_
         set({ output: [], source: "program", fast: null, running: true, fastRunning: true });
         try {
             await initMachine();
-            const loaded = await client.debugLoad(code, { fast: true });
+            const loaded = await client.debugLoad(code, { fast: true, file: PROGRAM_FILE });
             const result = loaded ? await client.debugStep(0, "free") : "error"; // an unreadable program was reported
             await refresh();
             if (result === "paused") return;
@@ -227,21 +235,27 @@ export function createStore(createClient, { files = {}, input = "", chunk = RUN_
      * status is returned (otherwise null).
      */
     evaluate: (code) => enqueue(async () => {
-        set({ output: [], echo: code, source: "prompt" });
-        if (!state.ready) await initMachine();
-        const info = { code };
-        await observed("evaluate", info, async () => {
-            if (ACTIVE.has(state.status)) {
-                info.ok = await client.eval(code);
-                await client.debugResume();
-            } else {
-                const loaded = await client.debugLoad(code, { scratch: true });
-                const result = loaded ? await client.debugStep(0, "free") : "error";
-                info.ok = result === "done" || result === "paused";
-                if (result === "paused") set({ pausedAtPrompt: true });
-            }
-            await refresh();
-        });
+        set({ echo: code, source: "prompt" });
+        staleOutput = true;
+        try {
+            if (!state.ready) await initMachine();
+            const info = { code };
+            await observed("evaluate", info, async () => {
+                if (ACTIVE.has(state.status)) {
+                    info.ok = await client.eval(code);
+                    await client.debugResume();
+                } else {
+                    const loaded = await client.debugLoad(code, { scratch: true });
+                    const result = loaded ? await client.debugStep(0, "free") : "error";
+                    info.ok = result === "done" || result === "paused";
+                    if (result === "paused") set({ pausedAtPrompt: true });
+                }
+                await refresh();
+                if (staleOutput) set({ output: [] }); // it printed nothing (before onEvent reports the output)
+            });
+        } finally {
+            if (staleOutput) set({ output: [] });
+        }
         const status = state.machine.exitCode;
         if (status < 0) return null;
         await client.clearStacks();

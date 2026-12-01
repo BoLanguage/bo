@@ -71,6 +71,15 @@ EMSCRIPTEN_KEEPALIVE int bo_debug_load_fast(const char *code, int scratch) {
     return ok;
 }
 
+/* Like bo_debug_load (bo_debug_load_fast with `fast`), but the program is loaded as the source file
+   `name`, so that its private ops (`__name`) are private to it, as in a file run by c/bo. */
+EMSCRIPTEN_KEEPALIVE int bo_debug_load_file(const char *code, const char *name, int fast) {
+    bo_exit_status = -1;
+    int ok = debug_begin_file(machine, code, fast ? DEBUG_FAST : 0, name);
+    fflush(NULL);
+    return ok;
+}
+
 /* Runs up to `budget` steps (mode 0: ops; 1: lines; 2: lines and user ops; 3: none, only a
    BREAKPOINT pauses) and pauses before the next one; returns 0 idle, 1 ready, 2 paused,
    3 done, 4 error, 5 exit. */

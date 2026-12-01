@@ -42,6 +42,10 @@ async function main() {
         [single.indexOf("nop"), "comment.line.bo", "support.function.bo"],
     ]);
     check('";" drop', null, [[0, "string.quoted.double.bo", "comment.line.bo"]]);
+    // a string can span lines: what is inside it is not code, and the code after it is
+    let open = check('"first ; line', null, [[0, "string.quoted.double.bo"], [8, "string.quoted.double.bo", "comment.line.bo"]]);
+    open = check('(not) a \\" list', open, [[0, "string.quoted.double.bo", "punctuation.section.list.bo"]]);
+    check('end" drop', open, [[2, "string.quoted.double.bo"], [5, "keyword.control.bo", "string.quoted.double.bo"]]);
     check("(A) PUSH ; comment", null, [
         [0, "constant.language.bo", "comment.line.bo"],
         [9, "comment.line.bo", "punctuation.section.list.bo"],

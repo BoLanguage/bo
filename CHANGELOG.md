@@ -20,6 +20,47 @@ for their banner and `--version`.
   once per frame instead of after every state change and every line of output, and the
   stacks panel is rebuilt only when the stacks shown have changed. In a program with many
   stacks, a command printing ten lines went from about 1.1 s to about 0.2 s.
+- Added `display` ( L H -- ) in `include/io.bo`: it shows the HTML string `H` where the host
+  can render it, otherwise writes the string `L` (as the C and Python runtimes do). The
+  playground renders each `display` in a sandboxed frame of its own, below the text printed
+  before it: no scripts, forms, popups, navigation or meta refresh, and a content security
+  policy that allows only inline styles and `data:` images and fonts, so a shared link cannot
+  run code in the page or fetch anything. The frame fits its content and takes the page's
+  text colour and font. In `wasm/bo.mjs`, the option `onDisplay(html)` enables it (a
+  `/dev/html` device that `display` writes to; the build now exports `fflush`, so text
+  printed before it comes first). The output panel is now updated incrementally, so the
+  frames of earlier `display`s are not reloaded at each new line.
+- Playground: the stacks panel is updated in place, drawing again only the stacks that changed,
+  and while a program runs the page is redrawn at most every 250 ms instead of after every chunk
+  of steps (laying out a page with many stacks each time cost more than running the program). A
+  Run of the chess example followed by a replay of Scholar's mate went from about 19 s to about
+  3 s. A step, a pause or the end of a run is still drawn at once.
+- Playground: the HTML of `display` is in the page's text font, with `code`, `pre`, `kbd` and
+  `samp` in its monospace font (JetBrains Mono, which the frame's policy now lets it load from
+  the playground itself); styles can use them as `var(--sans)` and `var(--mono)`. It was all in
+  the monospace font.
+- Syntax highlighting: a string that spans lines is highlighted as a string to its end in the
+  playground's editor and JupyterLab (the shared CodeMirror mode) and in VS Code (the TextMate
+  grammar); the lines after its first were highlighted as code.
+- Playground: output drawn again no longer blinks. A prompt evaluation keeps the previous output
+  in place until it prints something (it is cleared at the end if it prints nothing), and output
+  with `display` frames replaces the previous one only once its frames have loaded. A chess move
+  used to make the board disappear while the move was computed. The chess example now shows the
+  board before the message when it refuses a move (as it does after a move), so that a refusal,
+  too, swaps the board in place.
+- Playground: the editor's program is loaded as a source file, `editor.bo`, as `bo program.bo`
+  loads one, so its private ops (`__name`) are private: hidden in the stacks panel (the chess
+  example showed 198 stacks, now 83) and not callable from the prompt, which stays outside any
+  file like the REPL. Errors in it read `editor.bo:LINE` instead of `stdin:LINE`. In
+  `wasm/bo.mjs`, `debug.load(code, {file: name})` loads a program as the source file `name`
+  (the new export `bo_debug_load_file`).
+- New example `examples/18-chess.bo` (in the playground picker as "Chess: play at the
+  prompt, replay famous games"): a two-player chess game with the full rules, played at the
+  prompt, and famous games to replay; loading it shows how to play (with `display`), and
+  `untimed play` or `timed play` starts a game.
+  `board` uses `display`, so the playground shows a table with coloured squares and large
+  pieces, and a terminal the board as text. The players' clocks can be turned off with
+  `untimed` and on with `timed`.
 
 ## 0.4.1 (2026-11-30)
 

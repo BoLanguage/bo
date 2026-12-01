@@ -1,0 +1,11 @@
+Play chess at the Bo prompt
+
+How to play:
+  Type 'untimed play' to start a game, or 'timed play' to show the players' clocks too.
+  Type '<from> <to> move' to make a move (e.g. 'e2 e4 move').
+  Type 'board' to see the board again.
+
+Replay famous games:
+  Type 'chess-games' to list them, then a game's name to replay it (e.g. 'opera-game').
+
+Have fun!

@@ -1,0 +1,986 @@
+
+; Chess: a two-player (human vs human) game played at the prompt, typing moves as
+; Bo code, with the full rules of chess and a collection of famous games to replay.
+; In the playground the board is a table with coloured squares (it uses display,
+; which shows HTML there and plain text in a terminal).
+;
+;   play                start a new game
+;   e2 e4 move          move the piece on e2 to e4 (a pawn reaching the last rank
+;                       becomes a queen; castle by moving the king two squares: e1 g1 move)
+;   e7 e8 "N" promote   move a pawn to the last rank and promote it to a knight; the piece
+;                       is "Q", "R", "B" or "N", or its name ("queen", ...), in any case
+;   board               show the board again
+;   untimed, timed      hide the players' clocks, or show them again (the default)
+;   chess-games         list the famous games; type a game's name to replay it
+;
+; Rules: every piece moves as in chess, including captures, pawn double steps,
+; promotion, castling and en passant; a move may not leave its own king in check.
+; Check, checkmate, stalemate and draws by insufficient material, threefold
+; repetition or the fifty-move rule are announced, and end the game.
+;
+; The board also shows how long each player has been thinking, as on a chess clock,
+; read with now ( -- t ) from the standard library; a runtime without now, or
+; untimed, makes the game untimed.
+
+"../include/std.bo" require
+
+; ----- Squares
+
+; A square is its (rank file) coordinates, zero-based: a1 is (0 0), h8 is (7 7),
+; so a square works directly as an index for -> and <- on the board array.
+
+;__squares: the list of the 64 squares, a1 b1 ... h1 a2 ... h8
+    0 1 7 ::
+        (apply 0 1 7 :: (apply over swap pair unit) map nip unit)
+    map null (apply append) foldl
+    (__squares)
+set
+
+;__defsq ( r f -- ) define the public square op (e.g. e2) that pushes its coordinates (r f)
+    (
+    2dup pair unit -rot             ; ((r f)) r f
+    97 + swap 49 + pair selector    ; ((r f)) (e2)
+    PUSH
+    )
+    (__defsq)
+PUSH
+
+(__squares) get (apply apply __defsq) foreach
+
+; ----- Pieces and board
+
+; The board is an 8x8 array indexed by squares. A piece is a number:
+; 1 pawn, 2 knight, 3 bishop, 4 rook, 5 queen, 6 king; positive for white,
+; negative for black; 0 is an empty square.
+
+    ((
+     4  2  3  5  6  3  2  4
+     1  1  1  1  1  1  1  1
+     0  0  0  0  0  0  0  0
+     0  0  0  0  0  0  0  0
+     0  0  0  0  0  0  0  0
+     0  0  0  0  0  0  0  0
+    -1 -1 -1 -1 -1 -1 -1 -1
+    -4 -2 -3 -5 -6 -3 -2 -4
+    ))
+    (__initial)
+PUSH
+
+;__glyph ( p -- c ) the chess symbol of piece p (outlined for White, filled for Black),
+;or a dot for an empty square
+    (
+        (dup 0 =)
+        (drop 46)
+        (
+            (dup 0 >)
+            (9818 swap -)
+            (abs 9824 swap -)
+        ifte
+        )
+    ifte
+    )
+    (__glyph)
+PUSH
+
+;__ranks ( -- G ) the ranks of the board from 8 to 1, each paired with its number
+    ((__board) get apply drop (64) array 8 chunk reverse 8 -1 1 :: zip)
+    (__ranks)
+PUSH
+
+;__boardtext ( -- S ) the board as text, rank 8 at the top and the files' letters under it
+    (
+    __ranks
+        (
+        apply apply numstr " " append swap                  ; "8 " rank
+        apply drop (apply __glyph 32 swap pair unit) map    ; its pieces, from a to h
+        "" strjoin append unit
+        )
+    map "\n" strjoin
+    "\n   a b c d e f g h\n" append
+    )
+    (__boardtext)
+PUSH
+
+;__cell ( r p f -- r S ) the HTML cell of the square on rank r and file f, holding piece p:
+;a light or dark square (a1 is dark), and the piece as a filled symbol in its side's colour
+;(U+FE0E asks for the text form of the symbol rather than an emoji)
+    (
+    2 pick + 2 mod ("l") ("d") branch "<td class='" swap append swap
+        (dup 0 =)
+        (drop "'></td>")
+        (dup 0 > (" w'>") (" b'>") branch swap abs 9824 swap - 65038 pair append "</td>" append)
+    ifte
+    append
+    )
+    (__cell)
+PUSH
+
+;__boardhtml ( -- S ) the board as an HTML table, for display
+    (
+    "<style>
+.board { border-collapse: collapse; font-size: 36px; line-height: 1; margin: 4px 0; }
+.board td { width: 1.25em; height: 1.25em; padding: 0; text-align: center; vertical-align: middle; }
+.board .l { background: #eeeed2; }
+.board .d { background: #769656; }
+.board .w { color: #fff; text-shadow: 0 0 2px #000, 0 0 1px #000; }
+.board .b { color: #000; }
+.board th { font-size: 13px; font-weight: normal; opacity: 0.7; padding: 2px 6px; }
+</style><table class='board'>"
+    __ranks
+        (
+        apply apply swap                                    ; 8 rank
+        apply drop 1 1 8 :: zip (apply apply __cell unit) map "" strjoin
+        swap numstr "<tr><th>" swap append "</th>" append swap append "</tr>" append unit
+        )
+    map "" strjoin append
+    "<tr><th></th><th>a</th><th>b</th><th>c</th><th>d</th><th>e</th><th>f</th><th>g</th><th>h</th></tr></table>" append
+    )
+    (__boardhtml)
+PUSH
+
+;__clock ( t -- ) write the duration of t seconds as minutes:seconds
+    (floor dup 60 // emit 58 emitc 60 mod dup 10 < (48 emitc) when emit)
+    (__clock)
+PUSH
+
+;board ( -- ) show the board with rank 8 at the top, the move number, the side to move
+;and, when the game is timed, each player's clock; the playground shows the board as a
+;coloured table (see display), a terminal as text
+    (
+    __boardtext __boardhtml display                         ; a table where it can be shown
+        (__over)
+        ()
+        ("Move " emits __fullmove emit ": " emits __turn 0 > ("White") ("Black") branch emits " to move" says)
+    ifte
+    __timed ("White " emits (__wclock) get __clock "  Black " emits (__bclock) get __clock nl) when
+    )
+    (board)
+PUSH
+
+; ----- Movement rules
+
+; __legal ( B from to -- b ) whether the piece on from may go to to on board B by
+; its movement rules alone, ignoring whether that leaves its own king in check.
+; It keeps its arguments in private stacks, read by the helpers below.
+
+((__lB) get __lfr __lff pair ->) (__lp) PUSH    ; the moving piece
+((__lB) get __ltr __ltf pair ->) (__lq) PUSH    ; what is on the target square
+(__ltr __lfr -) (__dr) PUSH                     ; rank distance
+(__ltf __lff -) (__df) PUSH                     ; file distance
+
+;__clear ( -- b ) whether every square strictly between from and to is empty,
+;along a rank, a file or a diagonal
+    (
+    __dr abs __df abs max 1 - 1 1 rot ::
+        (
+        apply dup __dr sign * __lfr +
+        swap __df sign * __lff + pair
+        (__lB) get swap -> 0 = unit
+        )
+    map product
+    )
+    (__clear)
+PUSH
+
+((__lp 0 >) (1) (6) ifte) (__pawnrank) PUSH      ; the rank where pawns start
+
+    (
+        (__df 0 =)
+        (                                       ; a step forward onto an empty square
+        __lq 0 =
+        __dr __lp sign =
+        __dr __lp sign 2 * = __lfr __pawnrank = and __clear and
+        or and
+        )
+        (                                       ; a diagonal capture, possibly en passant
+        __df abs 1 = __dr __lp sign = and
+        __lq 0 \= __ltr __ltf pair (__ep) get = or and
+        )
+    ifte
+    )
+    (__pawn)
+PUSH
+(__dr abs __df abs * 2 =) (__knight) PUSH
+((__dr abs __df abs =) (__clear) (0) ifte) (__bishop) PUSH
+((__dr 0 = __df 0 = or) (__clear) (0) ifte) (__rook) PUSH
+((__dr 0 = __df 0 = or __dr abs __df abs = or) (__clear) (0) ifte) (__queen) PUSH
+;__castle ( -- b ) whether a king move of two files is a castling move as far as the
+;board goes: the king and that rook have not moved and the squares between them are
+;empty. That the king does not castle out of or through check is left to __safe.
+    (
+    __dr 0 = __df abs 2 = and
+    __lfr __lff pair unit (__rights) get in and
+    __lfr __df 0 > (7) (0) branch pair unit (__rights) get in and
+    __df 0 > ((5 6)) ((1 2 3)) branch
+    (apply __lfr swap pair (__lB) get swap -> 0 = unit) map product and
+    )
+    (__castle)
+PUSH
+
+((__dr abs 1 <= __df abs 1 <= and) (1) (__castle) ifte) (__king) PUSH
+
+    (
+    apply (__ltf) set (__ltr) set
+    apply (__lff) set (__lfr) set
+    (__lB) set
+        (__lp 0 = __lp __lq * 0 > or __dr 0 = __df 0 = and or)  ; no piece, own target or no move
+        (0)
+        ((__pawn __knight __bishop __rook __queen __king) __lp abs nth apply)
+    ifte
+    )
+    (__legal)
+PUSH
+
+; ----- Move generation
+
+;__rays ( D -- L ) the offsets (k*dr k*df), k from 1 to 7, along each direction (dr df) of D
+    (
+        (
+        apply apply                                             ; dr df
+        1 1 7 :: (apply 2 pick over * 2 pick rot * pair unit) map
+        nip nip unit
+        )
+    map null (apply append) foldl
+    )
+    (__rays)
+PUSH
+
+; The offsets each piece may move by, for white; for black the rank offsets change sign.
+((1 0) (2 0) (1 -1) (1 1)) (__d1) set
+((1 2) (2 1) (-1 2) (-2 1) (1 -2) (2 -1) (-1 -2) (-2 -1)) (__d2) set
+((1 1) (1 -1) (-1 1) (-1 -1)) __rays (__d3) set
+((1 0) (-1 0) (0 1) (0 -1)) __rays (__d4) set
+(__d3) get (__d4) get append (__d5) set
+((1 0) (-1 0) (0 1) (0 -1) (1 1) (1 -1) (-1 1) (-1 -1) (0 2) (0 -2)) (__d6) set   ; with castling
+
+;__onboard ( sq -- b ) whether the coordinates sq are on the board
+    (apply 2dup min 0 >= -rot max 8 < and)
+    (__onboard)
+PUSH
+
+;__targets ( B from -- L ) the squares the piece on from could reach on an empty board:
+;the candidates to check with __legalmove
+    (
+    (__tf) set (__tB) set
+    (__tB) get (__tf) get -> dup sign (__ts) set abs
+    ((__d1) (__d2) (__d3) (__d4) (__d5) (__d6)) swap nth apply get
+        (
+        apply apply (__tf) get apply                            ; dr df fr ff
+        rot + -rot swap __ts * + swap pair unit                 ; ((r f))
+        )
+    map (apply __onboard) filter
+    )
+    (__targets)
+PUSH
+
+; ----- Check
+
+;__kingof ( s -- sq ) the square of the king of side s (1 white, -1 black), kept up to
+;date by move in __wk and __bk so that it never has to be searched for
+    (0 > ((__wk) get) ((__bk) get) branch)
+    (__kingof)
+PUSH
+
+;__setking ( sq s -- ) record sq as the square of the king of side s
+    (0 > ((__wk) set) ((__bk) set) branch)
+    (__setking)
+PUSH
+
+;__any ( L q -- b ) whether q, run on a unit holding each element of L in turn and
+;leaving a truth value, gives true for some element; it stops at the first one.
+;It keeps its state on the stack, so the searches below can nest.
+    (
+        (over null =)
+        (2drop 0)
+        (
+        swap unconsl rot tuck apply     ; rest q b
+            (2drop 1)
+            (__any)
+        branch
+        )
+    ifte
+    )
+    (__any)
+PUSH
+
+;__hits ( x p -- b ) whether piece p on square x attacks the square __asq on board __aB.
+;Pawns, knights and kings are decided by the distance alone; a bishop, rook or queen
+;on a shared line goes through __legal, which checks that the path is clear.
+(__hdr abs __hdf abs) (__had) PUSH                      ; ( -- |dr| |df| )
+((__aB) get (__hx) get (__asq) get __legal) (__hslide) PUSH
+(__hdf abs 1 = __hdr __hp sign = and) (__hpawn) PUSH
+(__had * 2 =) (__hknight) PUSH
+((__had =) (__hslide) (0) ifte) (__hbishop) PUSH
+((__hdr 0 = __hdf 0 = or) (__hslide) (0) ifte) (__hrook) PUSH
+((__hdr 0 = __hdf 0 = or __had = or) (__hslide) (0) ifte) (__hqueen) PUSH
+(__had max 1 =) (__hking) PUSH
+    (
+    (__hp) set dup (__hx) set
+    apply (__asq) get apply                             ; xr xf r f
+    rot - (__hdf) set swap - (__hdr) set
+    (__hpawn __hknight __hbishop __hrook __hqueen __hking) __hp abs nth apply
+    )
+    (__hits)
+PUSH
+
+;__attacked ( B sq s -- b ) whether a piece of side s on board B attacks the square sq,
+;which may be empty
+    (
+    (__as) set (__asq) set (__aB) set
+    (__squares) get
+        (
+        apply
+            ((__aB) get over -> dup __as * 0 >)         ; x p b
+            (__hits)
+            (2drop 0)
+        ifte
+        )
+    __any
+    )
+    (__attacked)
+PUSH
+
+;__iscastle ( -- b ) whether the move from __mf to __mt on __mB is castling:
+;the king moving two files
+    (
+    (__mB) get (__mf) get -> abs 6 =
+    (__mt) get apply nip (__mf) get apply nip - abs 2 = and
+    )
+    (__iscastle)
+PUSH
+
+;__rookjump ( B -- B' ) move the rook that castles with the king going from __mf to __mt
+    (
+    (__mf) get apply drop (__cr) set
+    (__mt) get apply nip 6 = ((7 5)) ((0 3)) branch apply       ; B from-file to-file
+    (__cto) set (__cfrom) set
+    dup __cr __cfrom pair ->                                    ; B rook
+    swap __cr __cto pair rot <-
+    __cr __cfrom pair 0 <-
+    )
+    (__rookjump)
+PUSH
+
+;__isep ( -- b ) whether the move from __mf to __mt on __mB is an en passant capture:
+;a pawn moving diagonally onto an empty square
+    (
+    (__mB) get (__mf) get -> abs 1 =
+    (__mt) get apply nip (__mf) get apply nip \= and
+    (__mB) get (__mt) get -> 0 = and
+    )
+    (__isep)
+PUSH
+
+;__after ( B from to -- B' ) board B after moving the piece on from to to, promoting
+;a pawn that reaches the last rank to the piece type in __promo, moving the rook when castling and
+;removing the pawn taken en passant, which stands beside from on the file of to
+    (
+    (__mt) set (__mf) set (__mB) set
+    (__mB) get (__mf) get ->                                    ; p
+    (__mt) get apply drop dup 0 = swap 7 = or over abs 1 = and  ; p promote?
+    (__promo *) () branch
+    (__mB) get (__mt) get rot <-
+    (__mf) get 0 <-
+    __iscastle (__rookjump) () branch
+    __isep ((__mf) get apply drop (__mt) get apply nip pair 0 <-) () branch
+    )
+    (__after)
+PUSH
+
+;__safe ( B from to -- b ) whether the move leaves the mover's king out of check;
+;when castling, the king must also not be in check nor cross an attacked square
+    (
+    (__st) set (__sf) set (__sB) set
+    (__sB) get (__sf) get -> dup sign (__ss) set abs 6 =        ; is it the king?
+    dup (__st) get apply nip (__sf) get apply nip - abs 2 = and (__scastle) set
+    ((__st) get) (__ss __kingof) branch (__sk) set              ; where the king ends
+        (
+            (__scastle)
+            (
+            (__sB) get (__sf) get __ss neg __attacked
+            (__sB) get (__sf) get apply (__st) get apply nip + 2 / pair   ; the square crossed
+            __ss neg __attacked or not
+            )
+            (1)
+        ifte
+        )
+        ((__sB) get (__sf) get (__st) get __after (__sk) get __ss neg __attacked not)
+        (0)
+    ifte
+    )
+    (__safe)
+PUSH
+
+;__legalmove ( B from to -- b ) whether the move is legal: allowed for the piece and safe for its king
+    (
+        (2 pick 2 pick 2 pick __legal)
+        (__safe)
+        (2drop drop 0)
+    ifte
+    )
+    (__legalmove)
+PUSH
+
+;__hasmove ( B s -- b ) whether side s has at least one legal move on board B
+    (
+    (__hs) set (__hB) set
+    (__squares) get
+        (
+        apply
+            ((__hB) get over -> __hs * 0 >)
+            (
+            (__hf) set
+            (__hB) get (__hf) get __targets ((__hB) get (__hf) get rot apply __legalmove) __any
+            )
+            (drop 0)
+        ifte
+        )
+    __any
+    )
+    (__hasmove)
+PUSH
+
+; ----- Game
+
+;__epkey ( -- sq-or-() ) the en passant square if the side to move can legally capture
+;there, else (): only then does it make a position differ for repetitions
+    (
+        ((__ep) get null =)
+        (())
+        (
+        (__ep) get apply swap __turn - swap                 ; the capturing pawns' rank, file
+        2dup 1 - pair -rot 1 + pair pair                    ; the two squares beside
+            (
+            apply
+                (dup __onboard)
+                (
+                    ((__board) get over -> __turn =)        ; a pawn of the side to move?
+                    ((__board) get swap (__ep) get __legalmove)
+                    (drop 0)
+                ifte
+                )
+                (drop 0)
+            ifte
+            )
+        __any ((__ep) get) (()) branch
+        )
+    ifte
+    )
+    (__epkey)
+PUSH
+
+;__poskey ( -- K ) the current position, as compared for repetitions: the board, the
+;side to move, the castling rights and the en passant square when a capture there is legal
+    ((__board) get apply drop __turn pair (__rights) get pair __epkey pair)
+    (__poskey)
+PUSH
+
+;__reps ( -- n ) how many times the current position has occurred, counting this one
+    (__poskey (__key) set (__history) get (apply (__key) get =) filter len)
+    (__reps)
+PUSH
+
+;__draw ( S -- ) announce the draw for the reason in the string S and end the game
+    ("Draw by " emits emits "." says 1 (__over) set)
+    (__draw)
+PUSH
+
+;__insufficient ( -- b ) whether neither side can ever checkmate: no pawn, rook or queen
+;is left, and the only minor piece is one knight, or there is no knight and all the
+;bishops (of either side) stand on squares of the same color
+    (
+    (__board) get apply drop (apply abs unit) map (__mat) set              ; the piece types
+        ((__mat) get (apply dup 1 = over 4 = or swap 5 = or) filter null =)
+        (
+        (__mat) get (apply 2 =) filter len                                  ; knights
+        (__squares) get ((__board) get swap apply -> abs 3 =) filter        ; bishop squares
+        (apply apply + 2 mod unit) map                                      ; their colors
+        2dup len 0 = swap 1 = and                                           ; one knight, no bishop
+        -rot unique len 1 <= swap 0 = and or                                ; or one bishop color
+        )
+        (0)
+    ifte
+    )
+    (__insufficient)
+PUSH
+
+;__status ( -- ) announce check, checkmate, stalemate or a draw for the side to move
+    (
+    (__board) get __turn __kingof __turn neg __attacked (__check) set
+        ((__board) get __turn __hasmove)
+        (
+            (__insufficient)
+            ("insufficient material" __draw)
+            (
+                (__reps 3 >=)
+                ("threefold repetition" __draw)
+                (
+                    (__halfmove 100 >=)
+                    ("the fifty-move rule" __draw)
+                    (__check ("Check!" says) when)
+                ifte
+                )
+            ifte
+            )
+        ifte
+        )
+        (
+        __check
+            ("Checkmate! " emits __turn 0 > ("Black") ("White") branch emits " wins." says)
+            ("Stalemate: it's a draw." says)
+        branch
+        1 (__over) set
+        )
+    ifte
+    )
+    (__status)
+PUSH
+
+1 (__clockson) set                  ; untimed turns the clocks off
+
+;__now ( -- t-or-() ) the current time in seconds from now, or () if the game is untimed:
+;now is not defined, or untimed was used
+    (((now) EXISTS (__clockson) get and) (now) (()) ifte)
+    (__now)
+PUSH
+
+;__timed ( -- b ) whether the game is timed: now was defined when it started
+    ((__since) get null \=)
+    (__timed)
+PUSH
+
+;__tick ( -- ) add the time since the last move to the clock of the side to move
+    (
+        (__timed)
+        (
+        __now dup (__since) get - swap (__since) set            ; dt
+        __turn 0 > ((__wclock)) ((__bclock)) branch             ; dt key
+        dup get rot + swap set
+        )
+        ()
+    ifte
+    )
+    (__tick)
+PUSH
+
+;timed ( -- ) show the clocks again, counting from now (a game is timed by default)
+    (1 (__clockson) set __now (__since) set)
+    (timed)
+PUSH
+
+;untimed ( -- ) stop the clocks and stop showing them, until timed
+    (0 (__clockson) set () (__since) set)
+    (untimed)
+PUSH
+
+;__reset ( -- ) set up the initial position, white to move
+    (
+    __initial (8 8) array (__board) set
+    1 (__turn) set
+    0 (__over) set
+    e1 1 __setking
+    e8 -1 __setking
+    ((0 4) (0 0) (0 7) (7 4) (7 0) (7 7)) (__rights) set      ; e1 a1 h1 e8 a8 h8 unmoved
+    () (__ep) set                   ; the square a pawn just passed over with a double step
+    1 (__fullmove) set              ; the move number, incremented after black moves
+    0 (__halfmove) set              ; half-moves since the last capture or pawn move
+    __poskey unit (__history) set   ; the positions since then
+    0 (__wclock) set                ; the seconds each side has spent thinking
+    0 (__bclock) set
+    __now (__since) set             ; when the side to move started thinking, or () if untimed
+    5 (__promo) set                 ; the piece type a pawn reaching the last rank becomes
+    )
+    (__reset)
+PUSH
+
+__reset
+
+;play ( -- ) start a new game
+    (
+    __reset
+    board
+    "Use <from> <to> move to make a move (e.g. e2 e4 move), play to restart." says
+    )
+    (play)
+PUSH
+
+;__domove ( -- ) play the move from __from to __to, already known to be legal,
+;update the state of the game and announce what follows
+    (
+    (__board) get (__from) get -> (__piece) set
+    (__board) get (__to) get -> 0 \= __piece abs 1 = or (__irrev) set   ; capture or pawn move?
+    __piece abs 6 = ((__to) get __turn __setking) when
+    __piece abs 1 = (__to) get apply drop (__from) get apply drop - abs 2 = and
+        ((__from) get apply (__to) get apply drop rot + 2 / swap pair)  ; the square passed over
+        (())
+    branch (__ep) set
+    (__board) get (__from) get (__to) get __after (__board) set
+    (__rights) get (apply dup (__from) get \= swap (__to) get \= and) filter (__rights) set
+    __tick
+    __turn 0 < ((__fullmove) incr) when
+    __turn neg (__turn) set
+    __irrev (0 (__halfmove) set null (__history) set) ((__halfmove) incr) branch
+    (__history) get __poskey unit append (__history) set
+    board __status
+    )
+    (__domove)
+PUSH
+
+;__trymove ( -- ) play the move from __from to __to if the game is on, the piece
+;belongs to the side to move and the move is legal; otherwise say why not
+    (
+        (__over)
+        (board "The game is over: use play to start again." says)
+        (
+            ((__board) get (__from) get -> __turn * 0 >)
+            (
+                ((__board) get (__from) get (__to) get __legalmove)
+                (__domove)
+                (board "Illegal move." says)
+            ifte
+            )
+            (board "There is no piece of yours there." says)
+        ifte
+        )
+    ifte
+    )
+    (__trymove)
+PUSH
+
+;move ( from to -- ) move the piece on from to to, if it is a legal move for the side to move;
+;a pawn reaching the last rank becomes a queen
+    (
+    (__to) set (__from) set
+    5 (__promo) set
+    __trymove
+    )
+    (move)
+PUSH
+
+;__lower ( S -- S' ) the string S with its letters A to Z in lowercase
+    ((apply dup 65 >= over 90 <= and (32 +) when unit) map)
+    (__lower)
+PUSH
+
+;__pieceof ( S -- n ) the piece type named by the string S ("Q" or "queen", ... in any
+;case), or 0 if S names no piece a pawn can become
+    (
+        (dup islist (dup (unittype 0 = unit) map product) (0) branch)   ; a string?
+        (
+        __lower (__pname) set
+        (("q" 5) ("queen" 5) ("r" 4) ("rook" 4) ("b" 3) ("bishop" 3) ("n" 2) ("knight" 2))
+        (apply apply drop (__pname) get =) filter
+            (dup null =)
+            (drop 0)
+            (apply 2 nth apply)
+        ifte
+        )
+        (drop 0)
+    ifte
+    )
+    (__pieceof)
+PUSH
+
+;promote ( from to S -- ) move a pawn from from to the last rank at to and promote it to
+;the piece named by the string S: "Q", "R", "B" or "N", or "queen", "rook", "bishop" or
+;"knight", in any case
+    (
+    __pieceof (__promo) set (__to) set (__from) set
+        (__over)
+        (__trymove)
+        (
+            (__promo 0 =)
+            (board "Promote to Q, R, B or N (or queen, rook, bishop, knight)." says)
+            (
+                (
+                (__board) get (__from) get -> __turn =                  ; a pawn of yours
+                (__to) get apply drop __turn 0 > (7) (0) branch = and   ; to the last rank
+                )
+                (__trymove)
+                (board "Only a pawn reaching the last rank can be promoted." says)
+            ifte
+            )
+        ifte
+        )
+    ifte
+    )
+    (promote)
+PUSH
+
+; ----- Famous games
+
+; Each game is an op that starts a new game and plays its moves, showing the board
+; after each one. Games that do not end can be continued with move.
+;fools-mate: Fool's mate: the fastest possible checkmate (0-1)
+    (
+    play
+    f2 f3 move  e7 e5 move                  ; 1. f3 e5
+    g2 g4 move  d8 h4 move                  ; 2. g4 Qh4#
+    )
+    (fools-mate)
+PUSH
+
+;scholars-mate: Scholar's mate: the queen and bishop attack f7 (1-0)
+    (
+    play
+    e2 e4 move  e7 e5 move                  ; 1. e4 e5
+    f1 c4 move  b8 c6 move                  ; 2. Bc4 Nc6
+    d1 h5 move  g8 f6 move                  ; 3. Qh5 Nf6
+    h5 f7 move                              ; 4. Qxf7#
+    )
+    (scholars-mate)
+PUSH
+
+;legals-mate: Legal's mate: a queen sacrifice and a mate by three minor pieces, Legal vs Saint Brie, Paris 1750 (1-0)
+    (
+    play
+    e2 e4 move  e7 e5 move                  ; 1. e4 e5
+    g1 f3 move  d7 d6 move                  ; 2. Nf3 d6
+    f1 c4 move  c8 g4 move                  ; 3. Bc4 Bg4
+    b1 c3 move  g7 g6 move                  ; 4. Nc3 g6
+    f3 e5 move  g4 d1 move                  ; 5. Nxe5 Bxd1
+    c4 f7 move  e8 e7 move                  ; 6. Bxf7+ Ke7
+    c3 d5 move                              ; 7. Nd5#
+    )
+    (legals-mate)
+PUSH
+
+;opera-game: The Opera Game: Paul Morphy vs Duke Karl of Brunswick and Count Isouard, Paris 1858 (1-0)
+    (
+    play
+    e2 e4 move  e7 e5 move                  ; 1. e4 e5
+    g1 f3 move  d7 d6 move                  ; 2. Nf3 d6
+    d2 d4 move  c8 g4 move                  ; 3. d4 Bg4
+    d4 e5 move  g4 f3 move                  ; 4. dxe5 Bxf3
+    d1 f3 move  d6 e5 move                  ; 5. Qxf3 dxe5
+    f1 c4 move  g8 f6 move                  ; 6. Bc4 Nf6
+    f3 b3 move  d8 e7 move                  ; 7. Qb3 Qe7
+    b1 c3 move  c7 c6 move                  ; 8. Nc3 c6
+    c1 g5 move  b7 b5 move                  ; 9. Bg5 b5
+    c3 b5 move  c6 b5 move                  ; 10. Nxb5 cxb5
+    c4 b5 move  b8 d7 move                  ; 11. Bxb5+ Nbd7
+    e1 c1 move  a8 d8 move                  ; 12. O-O-O Rd8
+    d1 d7 move  d8 d7 move                  ; 13. Rxd7 Rxd7
+    h1 d1 move  e7 e6 move                  ; 14. Rd1 Qe6
+    b5 d7 move  f6 d7 move                  ; 15. Bxd7+ Nxd7
+    b3 b8 move  d7 b8 move                  ; 16. Qb8+ Nxb8
+    d1 d8 move                              ; 17. Rd8#
+    )
+    (opera-game)
+PUSH
+
+;immortal-game: The Immortal Game: Adolf Anderssen vs Lionel Kieseritzky, London 1851 (1-0)
+    (
+    play
+    e2 e4 move  e7 e5 move                  ; 1. e4 e5
+    f2 f4 move  e5 f4 move                  ; 2. f4 exf4
+    f1 c4 move  d8 h4 move                  ; 3. Bc4 Qh4+
+    e1 f1 move  b7 b5 move                  ; 4. Kf1 b5
+    c4 b5 move  g8 f6 move                  ; 5. Bxb5 Nf6
+    g1 f3 move  h4 h6 move                  ; 6. Nf3 Qh6
+    d2 d3 move  f6 h5 move                  ; 7. d3 Nh5
+    f3 h4 move  h6 g5 move                  ; 8. Nh4 Qg5
+    h4 f5 move  c7 c6 move                  ; 9. Nf5 c6
+    g2 g4 move  h5 f6 move                  ; 10. g4 Nf6
+    h1 g1 move  c6 b5 move                  ; 11. Rg1 cxb5
+    h2 h4 move  g5 g6 move                  ; 12. h4 Qg6
+    h4 h5 move  g6 g5 move                  ; 13. h5 Qg5
+    d1 f3 move  f6 g8 move                  ; 14. Qf3 Ng8
+    c1 f4 move  g5 f6 move                  ; 15. Bxf4 Qf6
+    b1 c3 move  f8 c5 move                  ; 16. Nc3 Bc5
+    c3 d5 move  f6 b2 move                  ; 17. Nd5 Qxb2
+    f4 d6 move  c5 g1 move                  ; 18. Bd6 Bxg1
+    e4 e5 move  b2 a1 move                  ; 19. e5 Qxa1+
+    f1 e2 move  b8 a6 move                  ; 20. Ke2 Na6
+    f5 g7 move  e8 d8 move                  ; 21. Nxg7+ Kd8
+    f3 f6 move  g8 f6 move                  ; 22. Qf6+ Nxf6
+    d6 e7 move                              ; 23. Be7#
+    )
+    (immortal-game)
+PUSH
+
+;evergreen-game: The Evergreen Game: Adolf Anderssen vs Jean Dufresne, Berlin 1852 (1-0)
+    (
+    play
+    e2 e4 move  e7 e5 move                  ; 1. e4 e5
+    g1 f3 move  b8 c6 move                  ; 2. Nf3 Nc6
+    f1 c4 move  f8 c5 move                  ; 3. Bc4 Bc5
+    b2 b4 move  c5 b4 move                  ; 4. b4 Bxb4
+    c2 c3 move  b4 a5 move                  ; 5. c3 Ba5
+    d2 d4 move  e5 d4 move                  ; 6. d4 exd4
+    e1 g1 move  d4 d3 move                  ; 7. O-O d3
+    d1 b3 move  d8 f6 move                  ; 8. Qb3 Qf6
+    e4 e5 move  f6 g6 move                  ; 9. e5 Qg6
+    f1 e1 move  g8 e7 move                  ; 10. Re1 Nge7
+    c1 a3 move  b7 b5 move                  ; 11. Ba3 b5
+    b3 b5 move  a8 b8 move                  ; 12. Qxb5 Rb8
+    b5 a4 move  a5 b6 move                  ; 13. Qa4 Bb6
+    b1 d2 move  c8 b7 move                  ; 14. Nbd2 Bb7
+    d2 e4 move  g6 f5 move                  ; 15. Ne4 Qf5
+    c4 d3 move  f5 h5 move                  ; 16. Bxd3 Qh5
+    e4 f6 move  g7 f6 move                  ; 17. Nf6+ gxf6
+    e5 f6 move  h8 g8 move                  ; 18. exf6 Rg8
+    a1 d1 move  h5 f3 move                  ; 19. Rad1 Qxf3
+    e1 e7 move  c6 e7 move                  ; 20. Rxe7+ Nxe7
+    a4 d7 move  e8 d7 move                  ; 21. Qxd7+ Kxd7
+    d3 f5 move  d7 e8 move                  ; 22. Bf5+ Ke8
+    f5 d7 move  e8 f8 move                  ; 23. Bd7+ Kf8
+    a3 e7 move                              ; 24. Bxe7#
+    )
+    (evergreen-game)
+PUSH
+
+;game-of-the-century: The Game of the Century: Donald Byrne vs Bobby Fischer, New York 1956 (0-1)
+    (
+    play
+    g1 f3 move  g8 f6 move                  ; 1. Nf3 Nf6
+    c2 c4 move  g7 g6 move                  ; 2. c4 g6
+    b1 c3 move  f8 g7 move                  ; 3. Nc3 Bg7
+    d2 d4 move  e8 g8 move                  ; 4. d4 O-O
+    c1 f4 move  d7 d5 move                  ; 5. Bf4 d5
+    d1 b3 move  d5 c4 move                  ; 6. Qb3 dxc4
+    b3 c4 move  c7 c6 move                  ; 7. Qxc4 c6
+    e2 e4 move  b8 d7 move                  ; 8. e4 Nbd7
+    a1 d1 move  d7 b6 move                  ; 9. Rd1 Nb6
+    c4 c5 move  c8 g4 move                  ; 10. Qc5 Bg4
+    f4 g5 move  b6 a4 move                  ; 11. Bg5 Na4
+    c5 a3 move  a4 c3 move                  ; 12. Qa3 Nxc3
+    b2 c3 move  f6 e4 move                  ; 13. bxc3 Nxe4
+    g5 e7 move  d8 b6 move                  ; 14. Bxe7 Qb6
+    f1 c4 move  e4 c3 move                  ; 15. Bc4 Nxc3
+    e7 c5 move  f8 e8 move                  ; 16. Bc5 Rfe8+
+    e1 f1 move  g4 e6 move                  ; 17. Kf1 Be6
+    c5 b6 move  e6 c4 move                  ; 18. Bxb6 Bxc4+
+    f1 g1 move  c3 e2 move                  ; 19. Kg1 Ne2+
+    g1 f1 move  e2 d4 move                  ; 20. Kf1 Nxd4+
+    f1 g1 move  d4 e2 move                  ; 21. Kg1 Ne2+
+    g1 f1 move  e2 c3 move                  ; 22. Kf1 Nc3+
+    f1 g1 move  a7 b6 move                  ; 23. Kg1 axb6
+    a3 b4 move  a8 a4 move                  ; 24. Qb4 Ra4
+    b4 b6 move  c3 d1 move                  ; 25. Qxb6 Nxd1
+    h2 h3 move  a4 a2 move                  ; 26. h3 Rxa2
+    g1 h2 move  d1 f2 move                  ; 27. Kh2 Nxf2
+    h1 e1 move  e8 e1 move                  ; 28. Re1 Rxe1
+    b6 d8 move  g7 f8 move                  ; 29. Qd8+ Bf8
+    f3 e1 move  c4 d5 move                  ; 30. Nxe1 Bd5
+    e1 f3 move  f2 e4 move                  ; 31. Nf3 Ne4
+    d8 b8 move  b7 b5 move                  ; 32. Qb8 b5
+    h3 h4 move  h7 h5 move                  ; 33. h4 h5
+    f3 e5 move  g8 g7 move                  ; 34. Ne5 Kg7
+    h2 g1 move  f8 c5 move                  ; 35. Kg1 Bc5+
+    g1 f1 move  e4 g3 move                  ; 36. Kf1 Ng3+
+    f1 e1 move  c5 b4 move                  ; 37. Ke1 Bb4+
+    e1 d1 move  d5 b3 move                  ; 38. Kd1 Bb3+
+    d1 c1 move  g3 e2 move                  ; 39. Kc1 Ne2+
+    c1 b1 move  e2 c3 move                  ; 40. Kb1 Nc3+
+    b1 c1 move  a2 c2 move                  ; 41. Kc1 Rc2#
+    )
+    (game-of-the-century)
+PUSH
+
+;lasker-trap: The Lasker Trap in the Albin Countergambit: Black promotes to a knight with check (game goes on)
+    (
+    play
+    d2 d4 move  d7 d5 move                  ; 1. d4 d5
+    c2 c4 move  e7 e5 move                  ; 2. c4 e5
+    d4 e5 move  d5 d4 move                  ; 3. dxe5 d4
+    e2 e3 move  f8 b4 move                  ; 4. e3 Bb4+
+    c1 d2 move  d4 e3 move                  ; 5. Bd2 dxe3
+    d2 b4 move  e3 f2 move                  ; 6. Bxb4 exf2+
+    e1 e2 move  f2 g1 "N" promote           ; 7. Ke2 fxg1=N+
+    h1 g1 move  c8 g4 move                  ; 8. Rxg1 Bg4+
+    )
+    (lasker-trap)
+PUSH
+
+;loyd-stalemate: Sam Loyd's stalemate: the fastest stalemate with all pieces still on the board (1/2-1/2)
+    (
+    play
+    e2 e3 move  a7 a5 move                  ; 1. e3 a5
+    d1 h5 move  a8 a6 move                  ; 2. Qh5 Ra6
+    h5 a5 move  h7 h5 move                  ; 3. Qxa5 h5
+    h2 h4 move  a6 h6 move                  ; 4. h4 Rah6
+    a5 c7 move  f7 f6 move                  ; 5. Qxc7 f6
+    c7 d7 move  e8 f7 move                  ; 6. Qxd7+ Kf7
+    d7 b7 move  d8 d3 move                  ; 7. Qxb7 Qd3
+    b7 b8 move  d3 h7 move                  ; 8. Qxb8 Qh7
+    b8 c8 move  f7 g6 move                  ; 9. Qxc8 Kg6
+    c8 e6 move                              ; 10. Qe6
+    )
+    (loyd-stalemate)
+PUSH
+
+;en-passant-demo: En passant: the pawn on e5 takes the pawn that has just passed it on d5 (game goes on)
+    (
+    play
+    e2 e4 move  g8 f6 move                  ; 1. e4 Nf6
+    e4 e5 move  d7 d5 move                  ; 2. e5 d5
+    e5 d6 move                              ; 3. exd6
+    )
+    (en-passant-demo)
+PUSH
+
+;repetition-demo: Threefold repetition: both knights go out and back twice (1/2-1/2)
+    (
+    play
+    g1 f3 move  g8 f6 move                  ; 1. Nf3 Nf6
+    f3 g1 move  f6 g8 move                  ; 2. Ng1 Ng8
+    g1 f3 move  g8 f6 move                  ; 3. Nf3 Nf6
+    f3 g1 move  f6 g8 move                  ; 4. Ng1 Ng8
+    )
+    (repetition-demo)
+PUSH
+
+;chess-games ( -- ) list the games in this collection
+    (
+    "fools-mate          Fool's mate: the fastest possible checkmate (0-1)" says
+    "scholars-mate       Scholar's mate: the queen and bishop attack f7 (1-0)" says
+    "legals-mate         Legal's mate: a queen sacrifice and a mate by three minor pieces, Legal vs Saint Brie, Paris 1750 (1-0)" says
+    "opera-game          The Opera Game: Paul Morphy vs Duke Karl of Brunswick and Count Isouard, Paris 1858 (1-0)" says
+    "immortal-game       The Immortal Game: Adolf Anderssen vs Lionel Kieseritzky, London 1851 (1-0)" says
+    "evergreen-game      The Evergreen Game: Adolf Anderssen vs Jean Dufresne, Berlin 1852 (1-0)" says
+    "game-of-the-century The Game of the Century: Donald Byrne vs Bobby Fischer, New York 1956 (0-1)" says
+    "lasker-trap         The Lasker Trap in the Albin Countergambit: Black promotes to a knight with check (game goes on)" says
+    "loyd-stalemate      Sam Loyd's stalemate: the fastest stalemate with all pieces still on the board (1/2-1/2)" says
+    "en-passant-demo     En passant: the pawn on e5 takes the pawn that has just passed it on d5 (game goes on)" says
+    "repetition-demo     Threefold repetition: both knights go out and back twice (1/2-1/2)" says
+    )
+    (chess-games)
+PUSH
+
+; ----- How to play
+
+; Loading the game only explains how to play; play starts a game.
+"Play chess at the Bo prompt
+
+How to play:
+  Type 'untimed play' to start a game, or 'timed play' to show the players' clocks too.
+  Type '<from> <to> move' to make a move (e.g. 'e2 e4 move').
+  Type 'board' to see the board again.
+
+Replay famous games:
+  Type 'chess-games' to list them, then a game's name to replay it (e.g. 'opera-game').
+
+Have fun!
+"
+"<style>
+body { line-height: 1.5; }
+h3 { margin: 0 0 0.5em; font-size: 1.2em; }
+h4 { margin: 0.9em 0 0.2em; font-size: 1em; }
+ul { margin: 0; padding-left: 1.4em; }
+code { font-weight: bold; }
+p { margin: 0.9em 0 0; }
+</style>
+<h3>Play chess at the Bo prompt</h3>
+<h4>How to play</h4>
+<ul>
+<li>Type <code>untimed play</code> to start a game, or <code>timed play</code> to show the players' clocks too.</li>
+<li>Type <code>&lt;from&gt; &lt;to&gt; move</code> to make a move (e.g. <code>e2 e4 move</code>).</li>
+<li>Type <code>board</code> to see the board again.</li>
+</ul>
+<h4>Replay famous games</h4>
+<ul>
+<li>Type <code>chess-games</code> to list them, then a game's name to replay it (e.g. <code>opera-game</code>).</li>
+</ul>
+<p>Have fun!</p>"
+display

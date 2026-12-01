@@ -12,7 +12,7 @@ import { readShare, shareLink } from "./share.mjs";
 import { createSidebar } from "./sidebar.mjs";
 import { stackOperationCode } from "./stackops.mjs";
 import { createStore } from "./store.mjs";
-import { echoPanel, framesPanel, libraryResults, nextPanel, outputPanel, promptPlaceholder, puzzleGoalPanel, stacksPanel } from "./views.mjs";
+import { echoPanel, fitFrame, framesPanel, libraryResults, nextPanel, outputItem, outputPanel, promptPlaceholder, puzzleGoalPanel, stacksPanel } from "./views.mjs";
 
 const $ = (id) => document.getElementById(id);
 const examplesUrl = new URL("../examples/", import.meta.url);
@@ -65,6 +65,7 @@ $("theme").addEventListener("click", () => {
     const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = theme;
     remember.set("bo-theme", theme);
+    document.querySelectorAll("#output iframe.html").forEach(fitFrame);
 });
 
 // ---------------------------------------------------------------- editor sidebar and loaded program
@@ -201,9 +202,11 @@ function show(container, node) {
 }
 
 // The stacks panel is the largest part of the page (thousands of elements for a program with many stacks), so it is
-// rebuilt only when what it shows has changed, not for every line of output.
+// updated only when what it shows has changed, not for every line of output, and then in place: only the stacks
+// that changed are replaced (stacksCache).
 let stacksShownFor = null;
 let stacksNode = null;
+const stacksCache = {};
 function stacksView(state) {
     const inputs = [state.stacksShown, state.machine, state.previous, state.busy || !state.ready,
         state.hiddenStacks, state.hiddenStackPrefixes];
@@ -211,9 +214,50 @@ function stacksView(state) {
     stacksShownFor = inputs;
     stacksNode = state.stacksShown ? stacksPanel(state.machine, state.previous,
         { onOperation: runStackOperation, disabled: state.busy || !state.ready },
-        state.hiddenStacks, state.hiddenStackPrefixes) : null;
-    show($("stacks"), stacksNode);
+        state.hiddenStacks, state.hiddenStackPrefixes, stacksCache) : null;
+    if ($("stacks").firstChild !== stacksNode) show($("stacks"), stacksNode);
+    else $("stacks").hidden = !stacksNode;
     return stacksNode;
+}
+
+// The output grows a line at a time, so only what is new is added. Rebuilding it would also reload the frame of
+// every `display` (moving an iframe in the page reloads it). When the output is replaced by one with frames (a
+// chess board drawn again after a move), the previous output stays visible until the new frames have loaded and
+// taken their height, so the board is swapped in one go instead of blinking.
+let outputShown = [];
+let outputNode = null;
+let outputVisible = null; // the panel on screen; outputNode may still be loading behind it
+function outputView(output) {
+    if (output === outputShown) return;
+    const box = $("output");
+    let kept = 0;
+    if (outputNode) while (kept < outputShown.length && kept < output.length && outputShown[kept] === output[kept]) kept++;
+    outputShown = output;
+    if (kept) {
+        while (outputNode.childNodes.length > kept) outputNode.lastChild.remove();
+        outputNode.append(...output.slice(kept).map(outputItem));
+    } else {
+        outputNode = outputPanel(output);
+        const frames = [...(outputNode?.querySelectorAll("iframe.html") ?? [])];
+        if (outputVisible && frames.length) {
+            for (const child of [...box.children]) if (child !== outputVisible) child.remove();
+            const node = outputNode;
+            node.classList.add("loading");
+            box.append(node);
+            const loaded = frames.map((frame) => new Promise((resolve) => frame.addEventListener("load", resolve, { once: true })));
+            Promise.all(loaded).then(() => {
+                if (node !== outputNode) return; // replaced again meanwhile
+                node.classList.remove("loading");
+                outputVisible.remove();
+                outputVisible = node;
+                box.scrollTop = box.scrollHeight;
+            });
+        } else {
+            outputVisible = outputNode;
+            show(box, outputNode);
+        }
+    }
+    box.scrollTop = box.scrollHeight;
 }
 
 function render(state) {
@@ -229,9 +273,8 @@ function render(state) {
     $("status").textContent = status.text;
 
     show($("echo"), echoPanel(state, loadedDoc?.split("\n")));
-    show($("output"), outputPanel(state.output));
+    outputView(state.output);
     $("clear-row").hidden = $("echo").hidden && $("output").hidden;
-    $("output").scrollTop = $("output").scrollHeight;
 
     $("next").replaceChildren(nextPanel(state));
     $("frames").replaceChildren(framesPanel(state.machine));
@@ -280,18 +323,30 @@ function render(state) {
 }
 
 // While an action runs, its state changes (busy, each line of output, the refreshed machine) are drawn at most once
-// per frame; the change that ends it is drawn at once, so the controls it enables can take the focus right away.
+// per frame, and while a program runs at most every RUNNING_REDRAW_MS: every chunk of it changes the page, and with
+// many stacks laying the page out each frame takes longer than the program. The change that ends an action is drawn
+// at once, so the controls it enables can take the focus right away.
+const RUNNING_REDRAW_MS = 250;
 let renderFrame = 0;
+let renderedAt = 0;
+const draw = () => {
+    renderFrame = 0;
+    const state = store.getState();
+    if (state.running && performance.now() - renderedAt < RUNNING_REDRAW_MS) {
+        renderFrame = requestAnimationFrame(draw);
+        return;
+    }
+    renderedAt = performance.now();
+    render(state);
+};
 store.subscribe((state) => {
     if (state.busy) {
-        renderFrame ||= requestAnimationFrame(() => {
-            renderFrame = 0;
-            render(store.getState());
-        });
+        renderFrame ||= requestAnimationFrame(draw);
         return;
     }
     cancelAnimationFrame(renderFrame);
     renderFrame = 0;
+    renderedAt = performance.now();
     render(state);
 });
 // the busy-too-long button depends on time, not on state changes

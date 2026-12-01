@@ -189,16 +189,50 @@ export function visibleStacks(stacks, hiddenNames = [], hiddenPrefixes = []) {
         (!hidden.has(stack.name) && !hiddenPrefixes.some((prefix) => stack.name.startsWith(prefix))));
 }
 
-export function stacksPanel(machine, previous, tools, hiddenNames, hiddenPrefixes) {
+/**
+ * With a `cache` (`{}` that the caller keeps between calls), the panel is updated in place: a stack whose
+ * contents, previous contents and tools are the same as last time keeps its element, and only the changed
+ * ones are replaced. In a program with many stacks a step usually changes only a few of them, and moving
+ * every stack into a new panel would make the browser lay all of them out again.
+ */
+export function stacksPanel(machine, previous, tools, hiddenNames, hiddenPrefixes, cache = null) {
     if (!machine) return null;
     const stacks = visibleStacks(machine.stacks, hiddenNames, hiddenPrefixes);
     const before = new Map(visibleStacks(previous?.stacks ?? [], hiddenNames, hiddenPrefixes).map((s) => [s.name, s]));
     const hidden = machine.stacks.length - stacks.length;
+    const views = cache?.views ?? new Map();
+    const used = new Map();
+    const view = (stack, build) => {
+        const was = before.get(stack.name);
+        if (!cache) return build(stack, was, tools);
+        const key = JSON.stringify([stack, was ?? null, Boolean(tools?.disabled)]);
+        const kept = views.get(stack.name);
+        const node = kept?.key === key ? kept.node : build(stack, was, tools);
+        used.set(stack.name, { key, node });
+        return node;
+    };
     const [main, ...others] = stacks;
-    return h("div", { class: "stacks" },
-        defaultStackRow(main, before.get(main.name), tools),
-        others.length > 0 && h("div", { class: "columns" }, others.map((s) => stackColumn(s, before.get(s.name), tools))),
-        machine.counts && counts({ ...machine.counts, hidden }));
+    const mainNode = view(main, defaultStackRow);
+    const columnNodes = others.map((s) => view(s, stackColumn));
+    const countsNode = machine.counts && counts({ ...machine.counts, hidden });
+    if (!cache) {
+        return h("div", { class: "stacks" }, mainNode,
+            columnNodes.length > 0 && h("div", { class: "columns" }, columnNodes), countsNode);
+    }
+    cache.views = used;
+    if (!cache.panel) {
+        cache.columns = h("div", { class: "columns" });
+        cache.panel = h("div", { class: "stacks" }, mainNode, cache.columns);
+    }
+    const { panel, columns } = cache;
+    if (panel.firstChild !== mainNode) panel.firstChild.replaceWith(mainNode);
+    const current = [...columns.children];
+    if (current.length === columnNodes.length) current.forEach((node, i) => node !== columnNodes[i] && node.replaceWith(columnNodes[i]));
+    else columns.replaceChildren(...columnNodes);
+    columns.hidden = columnNodes.length === 0;
+    while (panel.childNodes.length > 2) panel.lastChild.remove();
+    if (countsNode) panel.append(countsNode);
+    return panel;
 }
 
 function counts({ library, kernel, empty, hidden = 0 }) {
@@ -263,10 +297,59 @@ export function framesPanel(machine) {
     }));
 }
 
-/** The program's output (errors in a second colour), or null when there is none. */
+// The HTML of `display` is the program's, so it may come from a shared link. Its frame is sandboxed without
+// scripts (which also stops forms, popups, navigating the page and meta refresh), and the policy blocks every
+// request except inline styles, data: images and fonts, and the playground's own fonts, so nothing is fetched
+// from elsewhere. Same-origin only lets the page measure the frame and give it the page's colours and fonts.
+const FRAME_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self' data:";
+
+// The page's monospace font, which the frame (a document of its own) has to load itself.
+const MONO_FACES = [[400, "normal"], [700, "normal"], [400, "italic"]].map(([weight, style]) =>
+    `@font-face { font-family: "JetBrains Mono"; font-style: ${style}; font-weight: ${weight}; font-display: swap; ` +
+    `src: url("${new URL(`fonts/jetbrains-mono-latin-${weight}-${style}.woff2`, import.meta.url).href}") format("woff2"); }`).join("\n");
+
+/**
+ * The document shown in the frame of a `display`: the program's HTML under a policy it cannot loosen. Text is in
+ * the page's font, code (`code`, `pre`, `kbd`, `samp`) in its monospace font; the program's styles can use them as
+ * `var(--sans)` and `var(--mono)`, which fitFrame sets to the page's.
+ */
+export function htmlDocument(html) {
+    return `<!doctype html><html><head><meta charset="utf-8">` +
+        `<meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}">` +
+        `<style>${MONO_FACES}\n` +
+        `html { color-scheme: light; font: 14px/1.45 var(--sans, system-ui, sans-serif); } body { margin: 0; }\n` +
+        `code, pre, kbd, samp { font-family: var(--mono, monospace); }</style></head><body>${html}</body></html>`;
+}
+
+/** Gives the frame's document the text colour and fonts of the page, and the height of its content. */
+export function fitFrame(frame) {
+    const root = frame.contentDocument?.documentElement;
+    if (!root) return;
+    root.style.color = getComputedStyle(frame).color;
+    root.style.setProperty("--sans", getComputedStyle(document.body).fontFamily);
+    root.style.setProperty("--mono", getComputedStyle(document.documentElement).getPropertyValue("--mono"));
+    frame.style.height = `${root.scrollHeight}px`;
+}
+
+function htmlFrame(html) {
+    const frame = h("iframe", { class: "html", sandbox: "allow-same-origin", title: "output of display", srcdoc: htmlDocument(html) });
+    frame.addEventListener("load", () => {
+        fitFrame(frame);
+        const box = frame.closest(".output-box");
+        if (box) box.scrollTop = box.scrollHeight;
+    });
+    return frame;
+}
+
+/** One entry of the program's output: text (errors in a second colour), or the frame of a `display`. */
+export function outputItem({ stream, text }) {
+    return stream === "html" ? htmlFrame(text) : h("span", { class: stream }, text);
+}
+
+/** The program's output, or null when there is none. */
 export function outputPanel(output) {
     if (!output.length) return null;
-    return h("pre", { class: "output" }, output.map(({ stream, text }) => h("span", { class: stream }, text)));
+    return h("pre", { class: "output" }, output.map(outputItem));
 }
 
 /** The footer text about a puzzle's hints: how many there are, how many were used, and which cost nothing. */

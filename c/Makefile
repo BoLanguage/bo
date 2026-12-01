@@ -11,7 +11,7 @@ bo: Makefile main.c machine.c heap.c units.c names.c lower.c lineedit.c debugger
 WASM_SRC := wasm.c machine.c heap.c units.c names.c lower.c
 WASM_FLAGS := -O2 -std=gnu11 -DBO_VERSION='"$(VERSION)"' -sMODULARIZE -sEXPORT_ES6 -sEXPORT_NAME=createBoModule \
 	-sALLOW_MEMORY_GROWTH -sINVOKE_RUN=0 -sENVIRONMENT=web,worker,node -sFORCE_FILESYSTEM \
-	-sEXPORTED_RUNTIME_METHODS=ccall,FS,stringToNewUTF8 -sEXPORTED_FUNCTIONS=_malloc,_free --embed-file ../include@/include
+	-sEXPORTED_RUNTIME_METHODS=ccall,FS,stringToNewUTF8 -sEXPORTED_FUNCTIONS=_malloc,_free,_fflush --embed-file ../include@/include
 
 wasm: Makefile $(WASM_SRC) debugger.inc bo.h ../VERSION $(wildcard ../include/*)
 	mkdir -p ../wasm/build

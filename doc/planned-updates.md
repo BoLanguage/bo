@@ -48,8 +48,11 @@ release schedule.
   Such implementation would be a nice addition to the PG(+) puzzles.
   For instance, the system can suggest code that the user has to replicate by dragging 
   items on the stack, or vice versa.
-- **Redraw**. The stacks panel is rebuilt when the stacks shown have changed.
-  Rebuilding only the changed stacks would improve page redraw, but that's a big change.
+- **Chunks sized by time**. A Run steps the program in chunks of a fixed number of ops
+  (`RUN_CHUNK`), each a round trip between the page and the machine's worker (about 20 ms, mostly
+  waiting). Sizing chunks by time instead (e.g. running for about 50 ms each) would make far
+  fewer round trips on long runs: roughly halving the remaining time of the chess example followed
+  by a replay of Scholar's mate (about 3 s), while Pause would still answer within a chunk.
 
 ### Playground+
 

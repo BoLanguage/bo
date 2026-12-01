@@ -9,8 +9,10 @@ import createBoModule from "./build/bo-core.mjs";
  * @param {string} [options.autoload] module to load at start, after "include/core.bo" which it needs:
  *   "include/std.bo" (default), "include/core.bo" alone, or "" for the kernel primitives only.
  * @param {string} [options.input] text served on standard input (EOF once consumed).
+ * @param {(html: string) => void} [options.onDisplay] receives the HTML of each `display`, which then
+ *   no longer writes its plain text; the host must render it isolated (it is the program's, untrusted).
  */
-export async function createBo({ onOutput = () => {}, autoload = "include/std.bo", input = "" } = {}) {
+export async function createBo({ onOutput = () => {}, autoload = "include/std.bo", input = "", onDisplay = null } = {}) {
     const decoder = new TextDecoder();
     const encoder = new TextEncoder();
     let stdin = encoder.encode(input);
@@ -29,10 +31,33 @@ export async function createBo({ onOutput = () => {}, autoload = "include/std.bo
         if (byte === 10) flush(stream);
     };
 
+    // `/dev/html` collects what a program writes to it and hands it to onDisplay when closed.
+    const htmlDevice = (FS) => {
+        const device = FS.makedev(64, 0);
+        FS.registerDevice(device, {
+            open: (stream) => {
+                Module._fflush(0); // what the program wrote before goes out first, even a partial line
+                stream.html = [];
+            },
+            write: (stream, buffer, offset, length) => {
+                for (let i = 0; i < length; i++) stream.html.push(buffer[offset + i]);
+                return length;
+            },
+            close: (stream) => {
+                flush("stdout");
+                flush("stderr");
+                onDisplay(decoder.decode(new Uint8Array(stream.html)));
+            },
+        });
+        FS.mkdev("/dev/html", device);
+    };
+
     const Module = await createBoModule({
         noInitialRun: true,
-        preRun: [(m) => m.FS.init(() => (stdinPos < stdin.length ? stdin[stdinPos++] : null),
-                                  sink("stdout"), sink("stderr"))],
+        preRun: [(m) => {
+            m.FS.init(() => (stdinPos < stdin.length ? stdin[stdinPos++] : null), sink("stdout"), sink("stderr"));
+            if (onDisplay) htmlDevice(m.FS);
+        }],
     });
     // ccall copies string arguments onto the small wasm stack, which long programs overflow.
     const invoke = (name, returns, types, args) => {
@@ -54,6 +79,8 @@ export async function createBo({ onOutput = () => {}, autoload = "include/std.bo
     const call = (name, types, args) => invoke(name, "number", types, args);
 
     if (!call("bo_init", ["string"], [autoload])) throw new Error(`cannot load ${autoload}`);
+    // The library's `display` writes its text; with a display handler it sends the HTML instead.
+    if (onDisplay) call("bo_eval", ["string"], ['(nip "/dev/html" "w" open dup -rot puts close) (display) PUSH']);
     // What is loaded now is "library"; the visualizer shows only later stacks by default.
     Module.ccall("bo_mark_baseline", null, [], []);
     const json = (name, types, args) => JSON.parse(invoke(name, "string", types, args));
@@ -90,15 +117,19 @@ export async function createBo({ onOutput = () => {}, autoload = "include/std.bo
          * `state().breakpoint` then tells it from a step. `load(code, {fast: true})` keeps the
          * optimized operations until the program is stepped, so that `step(0, "free")` runs it at
          * full speed up to a breakpoint, as the prompt of the native runtime does; with
-         * `{scratch: true}` (a prompt line) the status afterwards is the previous program's. While a program
+         * `{scratch: true}` (a prompt line) the status afterwards is the previous program's. With `{file: name}` the
+         * program is loaded as that source file (which need not exist), as `include` would: its private ops
+         * (`__name`) are its own, so they are hidden from the state and the prompt. While a program
          * is paused, `eval` runs at the pause point, and the ops step, next, continue and stop
          * typed there only record what to do: `resume()` does it and returns the new status (null
          * if nothing was asked for).
          */
         debug: {
-            load: (code, { fast = false, scratch = false } = {}) => (fast || scratch)
-                ? !!call("bo_debug_load_fast", ["string", "number"], [code, scratch ? 1 : 0])
-                : !!call("bo_debug_load", ["string"], [code]),
+            load: (code, { fast = false, scratch = false, file = null } = {}) => file
+                ? !!call("bo_debug_load_file", ["string", "string", "number"], [code, file, fast ? 1 : 0])
+                : (fast || scratch)
+                    ? !!call("bo_debug_load_fast", ["string", "number"], [code, scratch ? 1 : 0])
+                    : !!call("bo_debug_load", ["string"], [code]),
             resume: () => {
                 const state = call("bo_debug_resume", [], []);
                 return state < 0 ? null : STATES[state];

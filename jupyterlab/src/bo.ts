@@ -6,6 +6,7 @@ import { adapterNames, primitiveActions, primitiveNames } from './generated';
 interface BoState {
   qualifier: string | null;
   qualifiedAction: boolean;
+  inString: boolean; // a string that began on an earlier line goes on
 }
 
 
@@ -29,25 +30,28 @@ function readToken(stream: StringStream): string {
 }
 
 
-function readString(stream: StringStream): void {
-  stream.next();
+// Reads a string up to its closing quote, or to the end of the line if it goes on to the next one.
+function readString(stream: StringStream, state: BoState): void {
   let escaped = false;
   while (!stream.eol()) {
     const character = stream.next() ?? '';
     if (character === '"' && !escaped) {
+      state.inString = false;
       return;
     }
     escaped = character === '\\' && !escaped;
-    if (character !== '\\') {
-      escaped = false;
-    }
   }
+  state.inString = true;
 }
 
 
 const boLanguage = StreamLanguage.define<BoState>({
-  startState: () => ({ qualifier: null, qualifiedAction: false }),
+  startState: () => ({ qualifier: null, qualifiedAction: false, inString: false }),
   token: (stream, state) => {
+    if (state.inString) {
+      readString(stream, state);
+      return 'string';
+    }
     if (state.qualifiedAction) {
       if (stream.peek() === '.') {
         stream.next();
@@ -70,7 +74,8 @@ const boLanguage = StreamLanguage.define<BoState>({
       return 'comment';
     }
     if (character === '"') {
-      readString(stream);
+      stream.next();
+      readString(stream, state);
       return 'string';
     }
     if (character === '(' || character === ')') {

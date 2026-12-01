@@ -573,6 +573,13 @@ static int debug_begin_as(Machine *m, const char *text, int flags, const char *s
 
 int debug_begin(Machine *m, const char *text, int flags) { return debug_begin_as(m, text, flags, "stdin", 0); }
 
+/* Like debug_begin, but the text is loaded as the source file `name` (which need not exist), as by
+   include: its private ops (`__name`) belong to it, and loading it again first takes out what its
+   earlier load defined. */
+int debug_begin_file(Machine *m, const char *text, int flags, const char *name) {
+    return debug_begin_as(m, text, flags, name, 1);
+}
+
 int debug_load(Machine *m, const char *text) { return debug_begin(m, text, 0); }
 
 /* Lets up to `budget` ops run, then pauses before the next one (budget 0 only advances to

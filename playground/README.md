@@ -77,6 +77,15 @@ Fast run: Run starts the program on a fresh machine without the stepper, which i
 on the examples) but can only be paused by a breakpoint (`@`); while it runs, the Pause button reads Stop and restarts the machine. A program already loaded in
 the stepper (paused) is still finished by Run in the stepper.
 
+Rich output: `display` ( L H -- ) shows the HTML string `H` here and the plain text `L` in a terminal,
+so a program can draw tables, colours or SVG (`chess/chess.bo` draws its board this way). Each
+`display` gets a frame of its own in the output, as tall as its content. The HTML is untrusted (it can
+come from a shared link), so the frame is sandboxed without scripts, and a content security policy lets
+it use only inline styles, `data:` images and fonts, and the playground's own fonts: nothing runs and
+nothing is fetched from elsewhere. Text in the frame is in the page's font and colour, and `code`, `pre`,
+`kbd` and `samp` in its monospace font; the program's styles can use them as `var(--sans)` and
+`var(--mono)`.
+
 The header shows the state: green ready, yellow paused, blue running, red error.
 
 Library and kernel stacks are hidden by default: open "Library and kernel stacks" and search to
@@ -129,7 +138,21 @@ counted. See `c/debugger.inc`.
 
 The library's helpers are private ops (`__name`, owned by the file that defines them): they are real
 ops, neither listed nor counted (as `LEXICON` leaves them out), and stepping through a library op
-shows a helper by name. The search for library stacks does not offer them.
+shows a helper by name. The search for library stacks does not offer them. The editor's program is
+loaded as a source file too, `editor.bo` (as `bo program.bo` loads one), so its private ops are
+hidden in the same way and cannot be called from the prompt, which is outside any file, like the REPL.
+Error messages name the line as `editor.bo:LINE`.
+
+The stacks panel is updated in place: a stack whose contents have not changed keeps its element,
+and only the changed ones are drawn again. While a program runs, the page is redrawn at most every
+250 ms (`RUNNING_REDRAW_MS` in `app.mjs`) rather than after every chunk of steps; laying out a page
+with many stacks after every chunk took longer than the program itself. A step, a pause or the end
+of the program is drawn at once.
+
+A prompt evaluation replaces the output, but only when it prints something, so the previous output
+stays in place while it runs (it is cleared at the end if nothing was printed). When the new output has
+`display` frames, it is laid out invisibly behind the old one and swapped in once its frames have loaded:
+a chess board drawn again after a move does not blink.
 
 ## Fonts
 
