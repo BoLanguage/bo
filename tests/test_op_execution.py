@@ -503,11 +503,11 @@ class OpExecution(unittest.TestCase):
         self.assertEqual(run("0 ((() (Boom) throw) 3 times) (drop) catch 2drop (1 +) 2 times", standard_library=True),
                          [2], "times cleans up after an error")
 
-    def test_on_runs_a_list_on_a_selected_stack(self):
-        self.assertEqual(run("9 (1 2 3) (A) on (A) SNAPSHOT 5 (B) PUSH (dup +) (B) on (B) SNAPSHOT",
+    def test_into_runs_a_list_on_a_selected_stack(self):
+        self.assertEqual(run("9 (1 2 3) (A) into (A) SNAPSHOT 5 (B) PUSH (dup +) (B) into (B) SNAPSHOT",
                              standard_library=True), [9, [1, 2, 3], [10]],
                          "a named stack is current while L runs and its values are below L")
-        self.assertEqual(run("100 (1 2 +) () on", standard_library=True), [100, 3], "with () on is apply")
+        self.assertEqual(run("100 (1 2 +) () into", standard_library=True), [100, 3], "with () into is apply")
 
     def test_list_reductions_sorting_and_reshaping(self):
         x, y, z, w = (Op(name) for name in "xyzw")

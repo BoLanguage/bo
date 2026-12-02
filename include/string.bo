@@ -4,14 +4,24 @@
 "math.bo" require
 
 ;__strsplitacc: split the rest S of a string at each occurrence of P (G C S P -- G')
-
     (
         (over null =)
         (2drop unit consr)
         (
             (2dup startswith)
-            (swap over len split nip swap 2swap unit consr null 2swap)
-            (swap unconsl 3 roll swap consr -rot swap)
+            (
+            swap 
+            over len 
+            split 
+            nip 
+            swap 
+            2swap 
+            unit consr 
+            null 
+            2swap
+            )
+            (swap unconsl 
+                3 roll swap consr -rot swap)
         ifte
         __strsplitacc
         )
@@ -21,7 +31,6 @@
 PUSH
 
 ;strsplit ( S sep -- G ) the strings between the occurrences of the string sep in the string S, empty ones included; with sep = () (the empty string), the runs of characters that are not spaces, tabs, newlines or other control characters
-
     (
         (dup null =)
         (drop (apply 32 >) partition)
@@ -32,41 +41,46 @@ PUSH
 PUSH
 
 ;strjoin ( G sep -- S ) the strings of the list G joined into one string, with the string sep between them
-
     (
     swap
         (dup null =)
         (nip)
-        (unconsl apply rot unit (apply) swap append (swap append append) append foldl)
+        (
+        unconsl apply rot unit 
+            (apply) 
+        swap append 
+            (swap append append) 
+        append 
+        foldl
+        )
     ifte
     )
     (strjoin)
 PUSH
 
 ;__numd: the decimal digits of the non-negative integer n (n -- S)
-
     (
         (dup 10 <)
         (48 + unit)
-        (dup 10 // swap over 10 * - swap __numd swap 48 + unit append)
+        (dup 10 // swap over 10 * - 
+         swap __numd swap 48 + unit append)
     ifte
     )
     (__numd)
 PUSH
 
 ;__numdk: n in exactly k digits, padded with zeros (n k -- S)
-
     (
         (dup 0 =)
         (2drop null)
-        (1 - swap dup 10 // swap over 10 * - -rot swap __numdk swap 48 + unit append)
+        (1 - swap dup 10 // swap over 10 * - 
+         -rot swap __numdk swap 48 + unit append)
     ifte
     )
     (__numdk)
 PUSH
 
 ;__numtrimz: drop the trailing zeros of the fraction f written on k digits (f k -- f' k')
-
     (
         (dup 1 >)
         (
@@ -82,7 +96,6 @@ PUSH
 PUSH
 
 ;__numi: the integer n in decimal; above 2^53 it is no longer exact, so it raises Domain-Error (n -- S)
-
     (
         (dup abs 9007199254740992 >)
         (unit (Domain-Error) throw)
@@ -98,7 +111,6 @@ PUSH
 PUSH
 
 ;__numf: x with up to 15 decimals, exactly rounded (x -- S)
-
     (
     ratio
         (over 0 <)
@@ -115,7 +127,6 @@ PUSH
 PUSH
 
 ;numstr ( x -- S ) the number x written in decimal, as emit writes it: an integer exactly (beyond 2^53 it raises Domain-Error), any other number with up to 15 decimals (so strnum reads an integer back exactly)
-
     (
         (dup type 0 =)
         (
@@ -131,13 +142,16 @@ PUSH
 PUSH
 
 ;__numchars: whether S holds only characters of number literals and whitespace (S -- S 0|1)
-
-    (dup (apply dup 32 > swap unit "0123456789+-.eE" in not and) filter null =)
+    (
+    dup 
+        (apply dup 32 > swap unit "0123456789+-.eE" in not and) 
+    filter 
+    null =
+    )
     (__numchars)
 PUSH
 
 ;strnum ( S -- n ) the number written in the string S, in the syntax of number literals (such as 42, -3.5, 1e3), with optional whitespace around it; any other string raises Domain-Error
-
     (
         (__numchars)
         (

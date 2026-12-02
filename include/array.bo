@@ -6,7 +6,6 @@
 "value.bo" require
 
 ;fill ( Q x -- T ) the array of shape Q with every element equal to the number x
-
     (
         (dup isnumber)
         ()
@@ -19,19 +18,16 @@
 PUSH
 
 ;zeros ( Q -- T ) the array of shape Q with every element 0
-
     (0 fill)
     (zeros)
 PUSH
 
 ;ones ( Q -- T ) the array of shape Q with every element 1
-
     (1 fill)
     (ones)
 PUSH
 
 ;eye ( n -- M ) the n-by-n identity matrix: 1 on the main diagonal and 0 elsewhere; n must be a non-negative integer
-
     (
         (dup isinteger)
         ()
@@ -48,7 +44,6 @@ PUSH
 PUSH
 
 ;any ( T axis-or-() -- b-or-T' ) test whether any array element is positive, globally or along one axis; an empty slice raises Domain-Error
-
     (
     (max) .. 
     0 (>) .
@@ -57,7 +52,6 @@ PUSH
 PUSH
 
 ;all ( T axis-or-() -- b-or-T' ) test whether every array element is positive, globally or along one axis; an empty slice raises Domain-Error
-
     (
     (min) .. 
     0 (>) .
@@ -111,7 +105,6 @@ PUSH
 PUSH
 
 ;table ( A B U -- T ) apply the binary op held by unit U to every element of the rank-one array A paired with every element of the rank-one array B, giving the rank-two array T with a row for each element of A
-
     (
     rot 1 __flipcheck dup shape (1) consr reshape
     rot 1 __flipcheck rot .
@@ -120,7 +113,6 @@ PUSH
 PUSH
 
 ;showmatrix ( T -- ) write the rank-two array T one row per line, with spaces between the elements; a rank-one array is written as one row
-
     (
         (dup rank 1 =)
         (dup shape (1) consl reshape)
@@ -142,7 +134,6 @@ PUSH
 PUSH
 
 ;circshift ( T n axis -- T' ) the array T rotated by n places along the zero-based axis: the element at index i moves to index i - n (mod the length of the axis), so a positive n rotates toward the start, as rotate does for lists (MATLAB's circshift goes the other way and counts dimensions from 1)
-
     (
     dup 0 <
         (unit (Domain-Error) throw)

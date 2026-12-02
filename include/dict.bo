@@ -8,7 +8,16 @@
         (dup 128 <)
         (unit consr)
         (
-        dup 128 mod 128 + 2 roll swap unit consr swap 128 // __key-uint
+        dup 
+        128 mod 
+        128 
+        + 
+        2 roll 
+        swap 
+        unit consr 
+        swap 
+        128 // 
+        __key-uint
         )
     ifte
     )

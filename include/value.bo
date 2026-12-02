@@ -1,17 +1,14 @@
 ;isnumber ( X -- 1|0 ) whether X is a number
-
     (type 0 =)
     (isnumber)
 PUSH
 
 ;islist ( X -- 1|0 ) whether X is a list, including a unit or the empty list
-
     (type 1 =)
     (islist)
 PUSH
 
 ;isunit ( X -- 1|0 ) whether X is a unit
-
     (
         (unittype drop 1)
         (drop drop 0)
@@ -21,7 +18,6 @@ PUSH
 PUSH
 
 ;isinteger ( X -- 1|0 ) whether X equals its floor
-
     (
         (0 pick type 0 =)
         (0 pick 1 // =)
@@ -32,7 +28,6 @@ PUSH
 PUSH
 
 ;isselector ( X -- 1|0 ) whether X is a stack selector: () or a unit containing an op
-
     (
         (0 pick () =)
         (drop 1)

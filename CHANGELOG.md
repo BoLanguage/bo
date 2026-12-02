@@ -6,6 +6,12 @@ a patch bump only fixes or optimizes. The current version lives in the
 `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read 
 for their banner and `--version`.
 
+## Unreleased
+
+- Renamed `on` to `into` in `include/control.bo`: `on` was ambiguous (on/off). `into`
+  evaluates the elements of L with the stack selected by S as the current stack, so numbers
+  and lists land on S unwrapped and ops run there; with () it is apply.
+
 ## 0.4.3 (2026-12-02)
 
 - Removed `display` from `include/io.bo`: rich output is now the playground's own. A prelude,

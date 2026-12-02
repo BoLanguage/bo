@@ -142,10 +142,10 @@ on the value's size, even though named-stack lookup uses a hash table.
 | `dip` | derived | `( .. x q -- .. x )` | run q with x set aside, then put x back on top (also after an error in q) |
 | `exit` | primitive adapter | `( C -- )` | Terminate with integer exit status `C` from 0 through 255. |
 | `ifte` | primitive adapter | `( I T E -- ... )` | With `S` as the current stack (as for `APPLY`), execute `I`, then execute `T` if its result is positive or `E` otherwise. |
+| `into` | derived | `( L S -- ... )` | evaluate the elements of L with the stack selected by S as the current stack, as (S) APPLY does after pushing L onto S: numbers and lists land on S unwrapped, ops run there; with () it is apply |
 | `keep` | derived | `( .. x q -- .. x )` | run q on x, then put back a copy of x on top |
 | `lambda` | primitive adapter | `( P -- )` | Run the program `P`; inside it, `rec` runs `P` again (anonymous recursion). |
 | `loop` | primitive adapter | `( C B -- )` | Repeat: execute `C`, and if its result is positive execute `B` and start again. |
-| `on` | derived | `( L S -- ... )` | run the list L with the stack selected by S as the current stack, as (S) APPLY does after pushing L onto S; with () it runs L on the current stack, like apply |
 | `parallel` | primitive adapter | `( L Q -- R )` | Run quotation `Q` for each item of `L` in isolated workers and collect their final stacks in input order. |
 | `rec` | primitive adapter | `( -- )` | Run again the program of the innermost running `lambda`. |
 | `times` | derived | `( .. q n -- .. )` | run q n times (not at all if n is not positive); q sees the stack below its arguments |
