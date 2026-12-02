@@ -11,6 +11,9 @@ for their banner and `--version`.
 - Renamed `on` to `into` in `include/control.bo`: `on` was ambiguous (on/off). `into`
   evaluates the elements of L with the stack selected by S as the current stack, so numbers
   and lists land on S unwrapped and ops run there; with () and (ROOT) it is apply.
+- New practice puzzle, `examples/puzzles/10-shunting-yard.bo`: sort a train's wagons through a
+  dead-end railway siding, a stack, with `shunt` and `depart`. The yard is drawn as HTML in the
+  playground and as text elsewhere; its tracks are locked stacks that only those ops change.
 
 ## 0.4.3 (2026-12-02)
 

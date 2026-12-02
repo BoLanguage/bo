@@ -1,4 +1,4 @@
-# Playground (PG)
+# Playground
 
 A web page for running Bo and watching the machine step by step. It is built around a prompt:
 type some Bo, press Enter, and the stacks below update (Up and Down recall earlier entries, Esc
@@ -76,6 +76,9 @@ checker restores the prompt stack and shows a generic retry message rather than 
 Puzzles can also validate the default stack itself: `07-order-three.bo` uses `snapshot` to make
 the visible stack arrangement the goal. `09-submit-stack-program.bo` shows a puzzle-specific
 `restart` op, a visible submitted-program stack, and a custom scored completion message.
+`10-shunting-yard.bo` keeps its state on locked named stacks that only its own ops change (they
+unlock, move and lock again), so `guess` cannot be fooled by pushing the answer directly, and its ops
+draw the state with `display-html` where it exists and as text elsewhere.
 
 No stacks are displayed on a fresh page or after "Reset everything" (which `exit` typed at the
 prompt does too, with a message giving the exit status). Once something is on a stack

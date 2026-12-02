@@ -10,6 +10,7 @@ export const PUZZLE_FILES = [
     "07-order-three.bo",
     "08-order-four.bo",
     "09-submit-stack-program.bo",
+    "10-shunting-yard.bo",
 ];
 export const PUZZLE_SUPPORT_FILES = ["lib.bo"];
 

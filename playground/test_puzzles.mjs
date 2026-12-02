@@ -18,6 +18,7 @@ const oddSquareTotalPuzzle = source("06-odd-square-total.bo");
 const orderThreePuzzle = source("07-order-three.bo");
 const orderFourPuzzle = source("08-order-four.bo");
 const submittedProgramPuzzle = source("09-submit-stack-program.bo");
+const shuntingPuzzle = source("10-shunting-yard.bo");
 const puzzleLibrary = source("lib.bo");
 
 const answerInfo = parsePuzzle(answerPuzzle, "01-answer-stack.bo");
@@ -35,7 +36,7 @@ assert.deepEqual(answerInfo, {
     right: ["6 7 * (ANSWER) PUSH guess"],
     wrong: ["41 (ANSWER) PUSH guess"],
 });
-assert.equal(PUZZLE_FILES.length, 9);
+assert.equal(PUZZLE_FILES.length, 10);
 
 // the directives that describe a puzzle for tools: tags, difficulty, solution and sample answers
 const described = parsePuzzle([
@@ -146,6 +147,15 @@ await play(submittedProgramPuzzle, [
     ["(nip rot apply 4 roll) (solution) PUSH guess", /Solved in 4 operations\./],
     ["snapshot emit", /\(1 2 3 4 5\)/],
     ["restart snapshot emit", /\(5 \(3 4\) 1 3 2\)/],
+]);
+// the siding is last in, first out; the yard's tracks are locked, so only shunt and depart move wagons
+await play(shuntingPuzzle, [
+    ["depart", /The siding is empty: no wagon can depart\./],
+    ["shunt shunt depart", /departure 1 <==\+<== 2 5 4 arrival\n {15}3\n/],
+    ["(arrival) LOCKED (siding) LOCKED (departure) LOCKED + + emit", /^3$/],
+    ["depart guess", /Not solved yet\./],
+    ["restart shunt shunt depart shunt depart depart shunt shunt depart depart guess", /Solved\./],
+    ["shunt", /No wagon is left on the arrival track\./],
 ]);
 
 // hints are ordered levels, repeating the last one; reveal gives up and is reported by a later guess

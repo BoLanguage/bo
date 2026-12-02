@@ -1,0 +1,129 @@
+;@puzzle
+;@title Shunting yard
+;@goal Send the wagons out on `departure` in the order 1, 2, 3, 4, 5.
+;@hints 2
+;@tags named-stack
+;@difficulty 2
+;@solution shunt shunt depart shunt depart depart shunt shunt depart depart guess
+;@wrong shunt depart shunt depart shunt depart shunt depart shunt depart guess
+;@description
+; A freight train comes in on the `arrival` track with its wagons out of order. Each wagon goes to a different station, so they must leave on `departure` in the order 1, 2, 3, 4, 5, with wagon 1 first.
+; The only way across the yard is a dead-end `siding`: `shunt` moves the front wagon from `arrival` into the siding, and `depart` moves the wagon nearest the points out of the siding onto `departure`. The last wagon in is the first one out, like the top of a stack.
+; The tracks are locked, so wagons only move with `shunt` and `depart`. Use `yard` to see the yard again, `restart` to bring the train back, and `guess` to check the departing train.
+; Once solved: could every train be sorted this way? Try a train arriving as 2, 3, 1.
+;@enddescription
+;@end
+
+; A railway siding is a stack: wagons go in and come out at the same end. The puzzle keeps the yard
+; on three locked stacks (top = the wagon nearest the points), so only shunt and depart move wagons:
+;
+;     shunt shunt depart shunt depart depart shunt shunt depart depart guess
+
+"include/std.bo" require
+"examples/puzzles/lib.bo" require
+
+((1 2 3 4 5)) (puzzle.solution) PUSH
+(puzzle.solution) LOCK
+
+;puzzle.train ( -- L ) the arriving train from its back to its front, so that its front wagon ends on top
+((4 5 2 1 3)) (puzzle.train) PUSH
+
+;puzzle.spaces ( n -- S ) a string of n spaces
+    ("" swap (" " append) swap times)
+    (puzzle.spaces)
+PUSH
+
+;puzzle.wagons ( L -- S ) the wagon numbers of L as text, each followed by a space
+    ((apply numstr " " append unit) map "" strjoin)
+    (puzzle.wagons)
+PUSH
+
+;puzzle.text ( -- S ) the yard as text: the siding hangs below the points (+), its open end first
+    (
+    "departure " (departure) SNAPSHOT puzzle.wagons append "<==+<== " append
+    dup len 5 -                                                 ; S n: the column of the points
+    swap (arrival) SNAPSHOT reverse puzzle.wagons append "arrival\n" append swap
+    (siding) SNAPSHOT reverse (apply numstr over puzzle.spaces swap append "\n" append unit) map "" strjoin
+    rot swap append
+    swap puzzle.spaces "siding\n" append append
+    )
+    (puzzle.text)
+PUSH
+
+;puzzle.wagon ( u -- S ) the HTML of the wagon whose number is in unit u, coloured by its number
+    (apply numstr dup "<span class='w c" swap append "'>" append swap append "</span>" append)
+    (puzzle.wagon)
+PUSH
+
+;puzzle.html ( -- S ) the yard as HTML: departure and arrival tracks either side of the points, the
+;siding below them ending in a buffer stop
+    (
+    "<style>
+.yard { display: inline-grid; grid-template-columns: auto auto auto; font-family: var(--sans); margin: 6px 0; }
+.yard .t { display: flex; gap: 3px; align-items: flex-end; min-width: 175px; min-height: 26px; padding: 0 3px 3px; border-bottom: 4px double #8a7f72; }
+.yard .dep { justify-content: flex-end; }
+.yard .pts { width: 36px; border-bottom: 4px double #8a7f72; text-align: center; font-size: 12px; opacity: .8; }
+.yard .sid { display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 50px; padding: 4px 0; border-left: 4px double #8a7f72; border-right: 4px double #8a7f72; border-bottom: 6px solid #c0392b; }
+.yard .lab { font-size: 12px; opacity: .7; padding: 4px; }
+.yard .w { display: flex; align-items: center; justify-content: center; width: 30px; height: 22px; border-radius: 4px; color: #fff; font: bold 14px var(--mono); }
+.yard .c1 { background: #c0392b; } .yard .c2 { background: #d68910; } .yard .c3 { background: #1e8449; }
+.yard .c4 { background: #2471a3; } .yard .c5 { background: #7d3c98; }
+</style><div class='yard'><div class='t dep'>"
+    (departure) SNAPSHOT (puzzle.wagon unit) map "" strjoin append
+    "</div><div class='pts'>points</div><div class='t'>" append
+    (arrival) SNAPSHOT reverse (puzzle.wagon unit) map "" strjoin append
+    "</div><div class='lab' style='text-align: right'>&larr; departure</div><div class='sid'>" append
+    (siding) SNAPSHOT reverse (puzzle.wagon unit) map "" strjoin append
+    "</div><div class='lab'>&larr; arrival</div><div></div><div class='lab'>siding</div></div>" append
+    )
+    (puzzle.html)
+PUSH
+
+;yard ( -- ) show the yard, as HTML where the runtime can (the playground has display-html), otherwise as text
+    (((display-html) EXISTS) (puzzle.html display-html) (puzzle.text emits) ifte)
+    (yard)
+PUSH
+
+;puzzle.move ( F T -- ) move the top wagon of the locked stack F onto the locked stack T
+    (over UNLOCK dup UNLOCK over POP swap dup -rot PUSH LOCK LOCK)
+    (puzzle.move)
+PUSH
+
+;shunt ( -- ) move the front wagon of the arriving train into the siding
+    (
+    ((arrival) DEPTH 0 =)
+    ("No wagon is left on the arrival track." says)
+    ((arrival) (siding) puzzle.move yard)
+    ifte
+    )
+    (shunt)
+PUSH
+
+;depart ( -- ) move the wagon nearest the points out of the siding onto the departure track
+    (
+    ((siding) DEPTH 0 =)
+    ("The siding is empty: no wagon can depart." says)
+    ((siding) (departure) puzzle.move yard)
+    ifte
+    )
+    (depart)
+PUSH
+
+;restart ( -- ) bring the train back to the arrival track, with the siding and departure track empty
+    (
+    ((arrival) (siding) (departure)) (apply dup UNLOCK CLEAR) foreach
+    puzzle.train (arrival) into
+    ((arrival) (siding) (departure)) (apply LOCK) foreach
+    yard
+    )
+    (restart)
+PUSH
+
+(departure) ((departure) SNAPSHOT puzzle.solution puzzle.eq) puzzle.require
+(
+    "A wagon can only depart from the siding, and the siding is last in, first out: the last wagon shunted is the first that can depart."
+    "Wagon 1 is second on the arrival track: shunt wagons 3 and 1, and wagon 1 can depart at once. Then keep wagon 3 waiting in the siding until 2 has gone."
+) (puzzle.hints) PUSH
+"shunt shunt depart shunt depart depart shunt shunt depart depart guess" (puzzle.reveal) PUSH
+
+restart

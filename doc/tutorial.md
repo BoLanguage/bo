@@ -138,13 +138,13 @@ The condition leaves a positive value, so the true branch runs and leaves
 This is the factorial definition used in the examples:
 
 ```bo
-(
-    (dup 0 =)
-    (drop 1)
-    (dup 1 - fact *)
+    (
+        (dup 0 =)
+        (drop 1)
+        (dup 1 - fact *)
     ifte
-)
-(fact)
+    )
+    (fact)
 PUSH
 ```
 
@@ -192,13 +192,13 @@ These lines define a tiny absolute-value op and show the result:
 "include/std.bo" require
 clear
 
-(
-    (dup 0 <)
-    (neg)
-    ()
+    (
+        (dup 0 <)
+        (neg)
+        ()
     ifte
-)
-(abs)
+    )
+    (abs)
 PUSH
 
 -12 abs 12 abs
