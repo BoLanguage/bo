@@ -46,7 +46,7 @@ export function createStore(createClient, { files = {}, input = "", chunk = RUN_
         puzzleFreeHints: 0,
         puzzleTitle: null,
         previous: null, // the machine state before the last action, to mark what changed
-        output: [], // {stream, text}; stream "html" is one `display`, never joined with the next
+        output: [], // {stream, text}; stream "html" is one `display-html`, never joined with the next
         source: "prompt", // what the output and echo belong to: "prompt" | "program"
         echo: "", // the text last evaluated from the prompt
         fastRun: false, // Run starts programs without the stepper (see runFast)

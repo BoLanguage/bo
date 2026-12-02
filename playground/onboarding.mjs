@@ -7,14 +7,15 @@ export const STEP_COUNT = 5;
 
 /**
  * What step `index` says and which element it points at, given the page's state:
- * `{stackItems, stackVisible, editorOpen, puzzleActive, editorAvailable}` (no editor: the page is the prompt alone). `arrow` says where the small arrow stands: `side` is the
+ * `{stackItems, stackVisible, editorOpen, puzzleActive, editorAvailable, editorStacked}` (no editor: the page is the
+ * prompt alone; stacked: the editor is below the page, opened from the + menu, rather than beside it). `arrow` says where the small arrow stands: `side` is the
  * side of the target it stands on (it points back at the target), `along` where along that side (0 to 1, default
  * the middle); null for no arrow. `helper` is an optional button that does the step's example for the visitor
  * (`fill` puts the expression in the prompt, `run` evaluates it); it is never offered during a puzzle, where
  * running something else would disturb the play.
  */
 export function describeStep(index, { stackItems = 0, stackVisible = false, editorOpen = false, puzzleActive = false,
-                                      editorAvailable = true } = {}) {
+                                      editorAvailable = true, editorStacked = false } = {}) {
     const helper = (label, action) => (puzzleActive ? null : { label, action });
     switch (index) {
         case 0:
@@ -43,15 +44,24 @@ export function describeStep(index, { stackItems = 0, stackVisible = false, edit
             if (!editorAvailable)
                 return {
                     target: "#repl",
-                    arrow: null,
+                    arrow: { side: "bottom" }, // below the middle of the prompt, where the line is typed
                     title: "Define your own ops",
                     body: "A line can hold a whole program. Push a quotation onto a stack named after an op to define it: (2 *) (double) PUSH, then 7 double.",
                     helper: null,
                 };
+            if (editorStacked && !editorOpen)
+                return {
+                    target: "#repl",
+                    arrow: { side: "left" }, // the editor is opened from the + menu where it is below the page
+                    title: "Open the editor for longer programs",
+                    body: "Show editor, in the + menu, opens it below the stacks. It can run a program in one go or step through it op by op, showing what is about to run.",
+                    helper: null,
+                };
             return editorOpen
                 ? {
-                    target: "#next",
-                    arrow: { side: "right" },
+                    // stacked: above the "Next" heading, pointing down at it, clear of the guide's card below
+                    target: editorStacked ? "#next-heading" : "#next",
+                    arrow: { side: editorStacked ? "top" : "right" },
                     title: "Step through a program",
                     body: "Write a program in the editor, then Run it or press Step to go one op at a time. This panel shows the op about to run, and Running below shows the programs being executed.",
                     helper: null,

@@ -10,7 +10,9 @@ example or "Write your own". It slides in as a sidebar with a debugger (step by 
 by line plus user ops), the op about to run and the nested programs being executed. Pause pauses a
 running program, to look around and then step or go on; Abort drops the program and Restart loads it
 again, also while it runs. Drag the
-sidebar's edge to resize it (the width is remembered, double-click resets it). The prompt keeps
+sidebar's edge to resize it (the width is remembered, double-click resets it). Where the window is
+900px wide or less (a tablet, say), there is no room beside the page: the editor is stacked with it instead,
+after the prompt and the stacks, before the footer, and opened from the `+` menu. The prompt keeps
 working while a program is paused, evaluating at the pause point, and a breakpoint (`@`) pauses a
 program, from the editor or from the prompt itself (the prompt then turns yellow, and the ops
 `step`, `next`, `continue` and `stop` typed there act like the buttons); see
@@ -20,7 +22,11 @@ The `+` in the prompt opens a menu: upload a file as standard input; reset every
 machine, with the stacks, output, editor, standard input, picker and puzzle all cleared); fast run; show or hide
 the editor; and share the editor's program as a link. It also offers **Start here**, a short, skippable guide that points with
 an arrow at the prompt, the default stack, the editor, the picker and this menu (`onboarding.mjs` holds its
-steps, `arrow.mjs` the arrow's geometry). Its steps follow the page, and it never loads or changes anything
+steps, `arrow.mjs` the arrow's geometry). Where the page is a single column (900px wide or less: a tablet, or
+a phone, where the guide is a sheet along the bottom), the card stays at the bottom: each step scrolls its
+target above it, and the arrow stands below or above the target, pointing up or down. There, with the editor
+closed, the editor step points at the `+` menu, which opens it. Its steps
+follow the page, and it never loads or changes anything
 except when you ask it to run `1 2 +` for you. An idle visitor sees a quiet "Need help? Start here" link
 near the prompt, but the guide never starts automatically and does not store a preference.
 A shared link carries the program and the standard input text in the URL fragment (nothing is sent
@@ -31,6 +37,14 @@ playground is the prompt alone: no editor, so no examples, "Write your own", fas
 sharing, and the guide skips them. Puzzles stay, as they are played at the prompt. A shared link runs its
 program at the prompt, as if typed there, with its code shown below it. On any screen, a prompt run that
 has not ended after three seconds turns the send button into a stop button, which replaces the machine.
+
+On a touch screen (`pointer: coarse`, phones and tablets) the page never focuses the prompt or the editor by
+itself, since that would open the keyboard over the page: you tap them. On a phone, running a line also
+closes the keyboard so that the result shows. The prompt's text is 16px there, below which iPhones zoom
+into the field.
+
+The mascot and title link to the website, bo-lang.org, in a new tab (the editor's program is not saved).
+A footer links to the website, the docs, GitHub and the privacy notice (bo-lang.org/privacy.html).
 
 The program picker has four groups: **New puzzles** and **Past puzzles** (only when a provider supplies
 some, such as Playground+, whose are written for the player), **Practice puzzles** (the playground's own)
@@ -77,9 +91,19 @@ Fast run: Run starts the program on a fresh machine without the stepper, which i
 on the examples) but can only be paused by a breakpoint (`@`); while it runs, the Pause button reads Stop and restarts the machine. A program already loaded in
 the stepper (paused) is still finished by Run in the stepper.
 
-Rich output: `display` ( L H -- ) shows the HTML string `H` here and the plain text `L` in a terminal,
-so a program can draw tables, colours or SVG (`chess/chess.bo` draws its board this way). Each
-`display` gets a frame of its own in the output, as tall as its content. The HTML is untrusted (it can
+The prelude, `prelude.bo`, is loaded on every machine after the standard library, so its ops count as
+library; it holds the playground's own ops, which other runtimes do not have: `isplayground` ( -- 1 )
+and `display-html` ( H -- ). A program that uses one and should also run elsewhere tests for it with
+`EXISTS`. Add further playground-only ops there.
+
+Rich output: `display-html` shows the HTML string `H` in the output, so a program can draw tables,
+colours or SVG. `examples/18-chess.bo` draws its board this way, and writes it as text elsewhere:
+
+```
+(((display-html) EXISTS) (nip display-html) (drop emits) ifte) (__display) PUSH   ; ( L H -- )
+```
+
+Each HTML output gets a frame of its own in the output, as tall as its content. The HTML is untrusted (it can
 come from a shared link), so the frame is sandboxed without scripts, and a content security policy lets
 it use only inline styles, `data:` images and fonts, and the playground's own fonts: nothing runs and
 nothing is fetched from elsewhere. Text in the frame is in the page's font and colour, and `code`, `pre`,
@@ -144,14 +168,15 @@ hidden in the same way and cannot be called from the prompt, which is outside an
 Error messages name the line as `editor.bo:LINE`.
 
 The stacks panel is updated in place: a stack whose contents have not changed keeps its element,
-and only the changed ones are drawn again. While a program runs, the page is redrawn at most every
-250 ms (`RUNNING_REDRAW_MS` in `app.mjs`) rather than after every chunk of steps; laying out a page
-with many stacks after every chunk took longer than the program itself. A step, a pause or the end
-of the program is drawn at once.
+and only the changed ones are drawn again. While a program runs, the page is redrawn once per frame,
+except the editor's marker of the line being run, which moves at most every 250 ms
+(`MARKER_RUNNING_MS` in `app.mjs`): placing it makes the browser lay out the whole page, which with
+many stacks took longer than the program itself. A step, a pause or the end of the program is drawn
+at once. Fast run (in the `+` menu) skips the stepper for programs that need no live view.
 
 A prompt evaluation replaces the output, but only when it prints something, so the previous output
 stays in place while it runs (it is cleared at the end if nothing was printed). When the new output has
-`display` frames, it is laid out invisibly behind the old one and swapped in once its frames have loaded:
+HTML frames, it is laid out invisibly behind the old one and swapped in once its frames have loaded:
 a chess board drawn again after a move does not blink.
 
 ## Fonts

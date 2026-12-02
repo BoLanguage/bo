@@ -194,7 +194,6 @@ on the value's size, even though named-stack lookup uses a hash table.
 | Name | Type | Effect | Description |
 |---|---|---|---|
 | `?` | derived | `( n -- )` | print yes if n is true, No otherwise, and a newline |
-| `display` | derived | `( L H -- )` | show the HTML string H where the host can render it (the playground does), otherwise write the string L |
 | `emit` | derived | `( x -- )` | write any value as the REPL would show it: a number in decimal (an integer beyond 2^53 is not exact and raises Domain-Error), an op by its name and a list in parentheses; use emits for a string and emitc for one character |
 | `emits` | derived | `( L -- )` | write the characters whose codes are in the list L |
 | `ps` | derived | `( -- )` | print the stack: indented, one element per line, with its position |

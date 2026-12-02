@@ -6,7 +6,7 @@ import { EXAMPLES } from "./examples.mjs";
 import { createStaticPuzzleProvider } from "./puzzles.mjs";
 import { createHistory } from "./history.mjs";
 import { createMenu, createToast } from "./menu.mjs";
-import { arrowPlacement, arrowRect, cardPlacement, union } from "./arrow.mjs";
+import { ARROW, arrowPlacement, arrowRect, cardPlacement, narrowArrowPlacement, union } from "./arrow.mjs";
 import { createOnboarding, describeStep, EXPRESSION, STEP_COUNT } from "./onboarding.mjs";
 import { readShare, shareLink } from "./share.mjs";
 import { createSidebar } from "./sidebar.mjs";
@@ -36,6 +36,9 @@ const toast = createToast($("toast"));
 // A phone gets the prompt alone: no editor (with its stepper), no examples (which open in the editor), and a
 // shared program runs at the prompt. Decided once, so that turning the phone does not reshape the page.
 const promptOnly = window.matchMedia("(max-width: 600px) and (pointer: coarse)").matches;
+// On a touch screen (a phone or a tablet) focusing a field opens the keyboard, which covers much of the page: the
+// page only focuses the prompt and the editor by itself where there is a pointer, and a touch user taps them.
+const touchScreen = window.matchMedia("(pointer: coarse)").matches;
 document.documentElement.classList.toggle("prompt-only", promptOnly);
 // a prompt run that takes this long can be stopped from the prompt (by replacing the machine)
 const STUCK_MS = 3000;
@@ -108,11 +111,24 @@ const sidebar = createSidebar({
     onResize: () => editor.measure(),
 });
 
+// Where the page is too narrow for the editor beside it (900px, see style.css), the editor is stacked with the page:
+// after the prompt and the stacks, before the footer, rather than above everything. Moving it keeps its content.
+const stackedLayout = window.matchMedia("(max-width: 900px)");
+const editorPanel = $("editor-panel");
+const editorHome = editorPanel.nextElementSibling;
+function placeEditorPanel() {
+    if (stackedLayout.matches) $("content").insertBefore(editorPanel, document.querySelector(".page-foot"));
+    else editorHome.before(editorPanel);
+    editor.measure();
+}
+stackedLayout.addEventListener("change", placeEditorPanel);
+placeEditorPanel();
+
 async function openEditor({ focus = false } = {}) {
     if (promptOnly) return;
     if (!sidebar.isOpen() && !(await beforeAction("editor"))) return;
     sidebar.open();
-    if (focus) requestAnimationFrame(() => editor.focus());
+    if (focus && !touchScreen) requestAnimationFrame(() => editor.focus());
 }
 
 async function startFresh() {
@@ -161,6 +177,8 @@ async function restart() {
 // ---------------------------------------------------------------- rendering
 
 let lastMarker = "";
+let markedAt = 0;
+const MARKER_RUNNING_MS = 250;
 const PROMPT_PLACEHOLDER = $("repl-input").placeholder;
 
 /** The dot and the word in the header: ready, running, paused or error. */
@@ -221,7 +239,7 @@ function stacksView(state) {
 }
 
 // The output grows a line at a time, so only what is new is added. Rebuilding it would also reload the frame of
-// every `display` (moving an iframe in the page reloads it). When the output is replaced by one with frames (a
+// every HTML output (moving an iframe in the page reloads it). When the output is replaced by one with frames (a
 // chess board drawn again after a move), the previous output stays visible until the new frames have loaded and
 // taken their height, so the board is swapped in one go instead of blinking.
 let outputShown = [];
@@ -316,37 +334,29 @@ function render(state) {
 
     const marker = markerFor(state);
     const key = marker ? `${marker.line}:${marker.kind}:${state.machine?.steps}` : "";
-    if (key !== lastMarker) {
+    // Marking the line measures the editor, which makes the browser lay out the whole page: with many stacks that
+    // takes longer than a chunk of the program, so while a program runs the marker moves at most every
+    // MARKER_RUNNING_MS. Everything else is drawn every frame; when the program stops, the marker follows at once.
+    if (key !== lastMarker && !(state.running && performance.now() - markedAt < MARKER_RUNNING_MS)) {
         lastMarker = key;
+        markedAt = performance.now();
         editor.mark(marker);
     }
 }
 
 // While an action runs, its state changes (busy, each line of output, the refreshed machine) are drawn at most once
-// per frame, and while a program runs at most every RUNNING_REDRAW_MS: every chunk of it changes the page, and with
-// many stacks laying the page out each frame takes longer than the program. The change that ends an action is drawn
-// at once, so the controls it enables can take the focus right away.
-const RUNNING_REDRAW_MS = 250;
+// per frame; the change that ends it is drawn at once, so the controls it enables can take the focus right away.
 let renderFrame = 0;
-let renderedAt = 0;
-const draw = () => {
-    renderFrame = 0;
-    const state = store.getState();
-    if (state.running && performance.now() - renderedAt < RUNNING_REDRAW_MS) {
-        renderFrame = requestAnimationFrame(draw);
-        return;
-    }
-    renderedAt = performance.now();
-    render(state);
-};
 store.subscribe((state) => {
     if (state.busy) {
-        renderFrame ||= requestAnimationFrame(draw);
+        renderFrame ||= requestAnimationFrame(() => {
+            renderFrame = 0;
+            render(store.getState());
+        });
         return;
     }
     cancelAnimationFrame(renderFrame);
     renderFrame = 0;
-    renderedAt = performance.now();
     render(state);
 });
 // the busy-too-long button depends on time, not on state changes
@@ -368,17 +378,17 @@ $("stdin").addEventListener("change", (event) => actions.setInput(event.target.v
 $("stdin-clear").addEventListener("click", () => {
     $("stdin").value = "";
     actions.setInput("");
-    $("stdin").focus();
+    if (!touchScreen) $("stdin").focus();
 });
 $("editor-clear").addEventListener("click", () => {
     onboardingActivity();
     setDoc("");
     render(store.getState());
-    editor.focus();
+    if (!touchScreen) editor.focus();
 });
 $("clear").addEventListener("click", () => {
     actions.clearOutput();
-    $("repl-input").focus();
+    focusPrompt();
 });
 
 window.addEventListener("keydown", (event) => {
@@ -406,6 +416,9 @@ const safeSessionStorage = () => {
 };
 const promptHistory = createHistory(safeSessionStorage());
 const promptInput = $("repl-input");
+const focusPrompt = () => {
+    if (!touchScreen) promptInput.focus();
+};
 promptInput.addEventListener("input", onboardingActivity);
 
 /** Runs `code` as if typed at the prompt; a program that exits empties everything. */
@@ -426,7 +439,9 @@ $("repl").addEventListener("submit", async (event) => {
     promptHistory.add(code);
     promptInput.value = ""; // the text moves below the prompt, which is free for the next one
     await runAtPrompt(code);
-    promptInput.focus();
+    // on a phone the keyboard closes, so that the result shows; tap the prompt for the next line
+    if (promptOnly) promptInput.blur();
+    else focusPrompt();
 });
 
 promptInput.addEventListener("keydown", (event) => {
@@ -498,7 +513,11 @@ createMenu({
         } else if (action === "fast") toggleFastRun();
         else if (action === "editor") {
             if (sidebar.isOpen()) sidebar.close();
-            else openEditor({ focus: true });
+            else {
+                await openEditor({ focus: true });
+                // below the stacks it would open out of sight
+                if (stackedLayout.matches && sidebar.isOpen()) editorPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
         } else if (action === "share") {
             if (await beforeAction("share")) share();
         }
@@ -514,7 +533,7 @@ $("onboarding-helper").addEventListener("click", async () => {
     const { helper } = describeStep(onboarding.getState().step, onboardingContext());
     if (helper?.action === "fill") {
         promptInput.value = EXPRESSION;
-        promptInput.focus();
+        focusPrompt();
     } else if (helper?.action === "run") {
         await actions.evaluate(EXPRESSION);
     }
@@ -572,7 +591,7 @@ $("example").addEventListener("change", async (event) => {
         setDoc(code);
         loadedDoc = null;
         await actions.setup(code);
-        promptInput.focus();
+        focusPrompt();
         toast("Puzzle ready: enter a value at the prompt, then run guess.", { ms: 6000 });
         return;
     }
@@ -664,12 +683,11 @@ await loadShared();
 await actions.start();
 started = true;
 render(store.getState());
-if (!promptOnly || pendingShared === null) promptInput.focus(); // the keyboard would cover what the program shows
+focusPrompt();
 runShared();
 
 // ---------------------------------------------------------------- the optional guide
 
-const narrow = window.matchMedia("(max-width: 600px)");
 let tourTarget = null; // the element the current step points at
 let tourArrow = null; // where the arrow stands on it: {side, along}, or null for none
 let tourKey = ""; // what the card shows, so that it is only rewritten when it changes
@@ -683,6 +701,7 @@ function onboardingContext() {
         stackVisible: state.stacksShown,
         editorOpen: sidebar.isOpen(),
         editorAvailable: !promptOnly,
+        editorStacked: !promptOnly && stackedLayout.matches,
         puzzleActive: Boolean(state.puzzleGoal),
     };
 }
@@ -692,17 +711,56 @@ function hideArrow() {
     arrowKey = "";
 }
 
+/** Shows the arrow at `placement` (see arrow.mjs), or hides it for null. */
+function showArrow(placement) {
+    if (!placement) return hideArrow();
+    const key = `${placement.x},${placement.y},${placement.rotate}`;
+    if (key !== arrowKey) {
+        const arrow = $("onboarding-arrow");
+        arrow.style.left = `${placement.x}px`;
+        arrow.style.top = `${placement.y}px`;
+        arrow.style.transform = `translate(-50%, -50%) rotate(${placement.rotate}deg)`;
+        arrowKey = key;
+    }
+    $("onboarding-arrow").hidden = false;
+}
+
 /**
- * Stands the small arrow beside the target, and puts the card where it covers neither. On a phone the card is a
- * sheet at the bottom and there is no arrow.
+ * Where the page is a single column (a phone, where the card is a sheet along the bottom, or a tablet, see
+ * stackedLayout), the card stays at the bottom: the target is scrolled into the part of the window above it (once
+ * per step, so that the visitor can still scroll), and the arrow stands above or below the target, pointing at it,
+ * since the prompt and the panels are as wide as the page and leave no room beside them.
  */
+let tourScrolledFor = null;
+function forgetTourScroll() {
+    tourScrolledFor?.style.removeProperty("scroll-margin-top");
+    tourScrolledFor?.style.removeProperty("scroll-margin-bottom");
+    tourScrolledFor = null;
+}
+function placeNarrowArrow(card, box) {
+    card.style.left = "";
+    card.classList.remove("at-top");
+    const above = { width: window.innerWidth, height: card.getBoundingClientRect().top };
+    if (tourScrolledFor !== tourTarget) {
+        forgetTourScroll();
+        tourScrolledFor = tourTarget;
+        // whatever scrolls the page: keep the target clear of the sheet, with room for an arrow below it
+        tourTarget.style.scrollMarginTop = "16px";
+        tourTarget.style.scrollMarginBottom = `${window.innerHeight - above.height + ARROW.length + ARROW.gap + 8}px`;
+        tourTarget.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+    showArrow(tourArrow ? narrowArrowPlacement(box, tourArrow.side, above, { along: tourArrow.along }) : null);
+}
+
+/** Stands the small arrow beside the target, and puts the card where it covers neither. */
 function placeArrow() {
     const card = $("onboarding");
     const box = tourTarget?.getBoundingClientRect();
-    if (card.hidden || narrow.matches || !box || box.width < 2 || box.height < 2) {
+    if (card.hidden || !box || box.width < 2 || box.height < 2) {
         card.style.left = "";
         return hideArrow();
     }
+    if (stackedLayout.matches) return placeNarrowArrow(card, box);
     // centred on the page beside the editor, not on the window, so that the card never covers the sidebar
     const page = document.querySelector(".page").getBoundingClientRect();
     const half = card.offsetWidth / 2 + 8;
@@ -713,17 +771,7 @@ function placeArrow() {
     const placement = tourArrow ? arrowPlacement(box, tourArrow.side, view, { along: tourArrow.along }) : null;
     const region = placement ? union(box, arrowRect(placement)) : box;
     card.classList.toggle("at-top", cardPlacement(region, view.height, card.getBoundingClientRect()) === "top");
-    if (!placement) return hideArrow();
-
-    const key = `${placement.x},${placement.y},${placement.rotate}`;
-    if (key !== arrowKey) {
-        const arrow = $("onboarding-arrow");
-        arrow.style.left = `${placement.x}px`;
-        arrow.style.top = `${placement.y}px`;
-        arrow.style.transform = `translate(-50%, -50%) rotate(${placement.rotate}deg)`;
-        arrowKey = key;
-    }
-    $("onboarding-arrow").hidden = false;
+    showArrow(placement);
 }
 
 // the page moves under the arrow (the editor slides, the stacks appear), so it follows frame by frame
@@ -736,7 +784,9 @@ function renderOnboarding(state) {
     const active = state.phase === "active";
     $("onboarding-invite").hidden = state.phase !== "invited";
     $("onboarding").hidden = !active;
+    document.body.classList.toggle("touring", active); // room below the page, to scroll a target above the sheet
     if (!active) {
+        forgetTourScroll();
         cancelAnimationFrame(arrowFrame);
         arrowFrame = 0;
         tourTarget = null;

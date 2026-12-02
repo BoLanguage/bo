@@ -179,6 +179,7 @@ button.link:hover:not(:disabled) { border: 0; text-decoration: underline; }
 .sidebar .editor { flex: 1 1 260px; min-height: 180px; }
 .editor-foot { flex: none; display: flex; justify-content: flex-end; margin-top: 0.15rem; }
 .sidebar h2:first-of-type { margin-top: 1rem; }
+#next-heading { width: fit-content; } /* as wide as its word, for the guide's arrow above it */
 
 /* the tab on the sidebar's edge: it moves with the sidebar and is there when the sidebar is closed */
 .edge-tab {
@@ -233,6 +234,11 @@ main { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
     .layout.editor-open .sidebar-content { display: block; height: auto; }
     .sidebar-inner { width: auto; height: auto; }
     .sidebar .editor { flex: none; height: 320px; }
+    /* the editor, moved after the stacks (see app.mjs): a panel of its own */
+    .content > .sidebar { margin-top: 2rem; }
+    .content > .sidebar .sidebar-content { border: 1px solid var(--border); border-radius: 12px; }
+    /* room below the page while the guide is open, so that any target can be scrolled above its card */
+    .touring .content { padding-bottom: 60vh; }
     .top { padding-left: 1rem; }
     .content, .layout.editor-open .content { padding-left: 1rem; padding-right: 1rem; }
     :root { --hero-top: 40px; }
@@ -282,6 +288,7 @@ main { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
 .wordmark span { font-family: var(--title-muted); color: var(--muted); font-size: 2.9rem; }
 /* the mascot before "Bo": height is relative to the title's font size (em); width follows */
 .mascot { height: 1.5em; width: auto; vertical-align: -0.4em; margin-right: 0.15em; }
+.wordmark a { color: inherit; text-decoration: none; }
 /* the small "Bo runtime x.y.z" line under the title */
 .runtime { margin: 0 0 2rem 0; font-size: 0.72rem; color: var(--muted); }
 /*
@@ -300,8 +307,9 @@ main { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
 .puzzle-content { flex: 1; min-width: 0; }
 .puzzle-content header, .puzzle-content footer { padding: 0.1rem 0.8rem; font-size: 0.9rem; font-weight: 700; color: var(--muted); }
 .puzzle-content footer { font-size: 0.72rem; font-weight: 400; text-align: right; }
-.puzzle-title { display: inline-flex; align-items: center; }
-.puzzle-title-goal { display: inline-flex; gap: 0.35rem; align-items: center; color: var(--text); }
+.puzzle-title { display: inline; }
+/* plain inline text, so that a long goal wraps between words, code included (a flex box broke it at each code) */
+.puzzle-title-goal { display: inline; color: var(--text); }
 .hint-icon { display: inline-grid; margin-left: 0.35rem; color: var(--muted); vertical-align: middle; }
 .hint-icon.available { color: var(--warn); }
 .hint-icon .icon-svg { display: grid; }
@@ -343,6 +351,17 @@ main { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
 .send { right: 0.5rem; background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .plus { left: 0.5rem; border: 0; background: transparent; color: var(--muted); }
 .plus:hover:not(:disabled), .plus[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+/* touch screens: 16px text, below which iPhones zoom the page into the field; on phones the buttons are a bit
+   smaller and closer to the edge, so that the text starts closer to the "+" */
+@media (pointer: coarse) {
+    .prompt input, .prompt.debugging input { font-size: 16px; }
+}
+@media (max-width: 600px) {
+    .prompt input { padding: 0.8rem 2.9rem 0.8rem 2.9rem; }
+    .send, .plus { width: 2.2rem; height: 2.2rem; }
+    .send { right: 0.35rem; }
+    .plus { left: 0.35rem; }
+}
 /* a prompt run that does not end: the send button stops it */
 .send .stop-icon, .send.stop .send-icon { display: none; }
 .send.stop .stop-icon { display: block; }
@@ -387,6 +406,10 @@ main { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
 .output-box:has(iframe.html) { max-height: min(70vh, 640px); }
 /* the "Clear" link under the output (look: button.link) */
 .clear-row { padding: 0 1.4rem; text-align: right; }
+/* links back to the website, at the end of the page */
+.page-foot { margin-top: 2.5rem; text-align: center; font-size: 0.8rem; color: var(--muted); }
+.page-foot a { color: inherit; }
+.page-foot a:hover { color: var(--text); }
 
 /* collapsible sections ("Standard input", "Library and kernel stacks") */
 

@@ -3,9 +3,17 @@
 // returns only JSON-compatible values, so a UI framework can wrap it without changes.
 import { createBo } from "../wasm/bo.mjs";
 
+// The playground's own ops (display-html, isplayground), loaded on every machine after the standard library.
+export const PRELUDE = "playground/prelude.bo";
+const preludeUrl = new URL("./prelude.bo", import.meta.url);
+let preludeText = null;
+const readPrelude = async () => preludeUrl.protocol === "file:"
+    ? (await import("node:fs/promises")).readFile(preludeUrl, "utf8") // Node (tests)
+    : (await fetch(preludeUrl)).text();
+
 /**
  * @param {(text: string, stream: "stdout"|"stderr"|"html") => void} onOutput receives the program's
- *   output; "html" is the HTML of one `display`, which the page must render isolated.
+ *   output; "html" is the HTML of one `display-html`, which the page must render isolated.
  */
 export function createSession(onOutput) {
     let bo = null;
@@ -23,6 +31,12 @@ export function createSession(onOutput) {
             files = newFiles;
             input = newInput;
             bo = await createBo({ onOutput, autoload, input, onDisplay: (html) => onOutput(html, "html") });
+            if (autoload === "include/std.bo") {
+                preludeText ??= await readPrelude();
+                bo.writeFile(PRELUDE, preludeText);
+                if (!bo.include(PRELUDE)) throw new Error(`cannot load ${PRELUDE}`);
+                bo.markBaseline();
+            }
             for (const [path, text] of Object.entries(files)) bo.writeFile(path, text);
             return { version: bo.version };
         },

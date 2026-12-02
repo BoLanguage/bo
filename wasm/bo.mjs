@@ -9,8 +9,9 @@ import createBoModule from "./build/bo-core.mjs";
  * @param {string} [options.autoload] module to load at start, after "include/core.bo" which it needs:
  *   "include/std.bo" (default), "include/core.bo" alone, or "" for the kernel primitives only.
  * @param {string} [options.input] text served on standard input (EOF once consumed).
- * @param {(html: string) => void} [options.onDisplay] receives the HTML of each `display`, which then
- *   no longer writes its plain text; the host must render it isolated (it is the program's, untrusted).
+ * @param {(html: string) => void} [options.onDisplay] receives what a program writes to the device
+ *   `/dev/html` (which exists only with it), each time the program closes it: HTML to show, which the host
+ *   must render isolated (it is the program's, untrusted). The playground's `display-html` writes there.
  */
 export async function createBo({ onOutput = () => {}, autoload = "include/std.bo", input = "", onDisplay = null } = {}) {
     const decoder = new TextDecoder();
@@ -79,8 +80,6 @@ export async function createBo({ onOutput = () => {}, autoload = "include/std.bo
     const call = (name, types, args) => invoke(name, "number", types, args);
 
     if (!call("bo_init", ["string"], [autoload])) throw new Error(`cannot load ${autoload}`);
-    // The library's `display` writes its text; with a display handler it sends the HTML instead.
-    if (onDisplay) call("bo_eval", ["string"], ['(nip "/dev/html" "w" open dup -rot puts close) (display) PUSH']);
     // What is loaded now is "library"; the visualizer shows only later stacks by default.
     Module.ccall("bo_mark_baseline", null, [], []);
     const json = (name, types, args) => JSON.parse(invoke(name, "string", types, args));

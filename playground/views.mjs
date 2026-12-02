@@ -297,7 +297,7 @@ export function framesPanel(machine) {
     }));
 }
 
-// The HTML of `display` is the program's, so it may come from a shared link. Its frame is sandboxed without
+// The HTML of `display-html` is the program's, so it may come from a shared link. Its frame is sandboxed without
 // scripts (which also stops forms, popups, navigating the page and meta refresh), and the policy blocks every
 // request except inline styles, data: images and fonts, and the playground's own fonts, so nothing is fetched
 // from elsewhere. Same-origin only lets the page measure the frame and give it the page's colours and fonts.
@@ -309,7 +309,7 @@ const MONO_FACES = [[400, "normal"], [700, "normal"], [400, "italic"]].map(([wei
     `src: url("${new URL(`fonts/jetbrains-mono-latin-${weight}-${style}.woff2`, import.meta.url).href}") format("woff2"); }`).join("\n");
 
 /**
- * The document shown in the frame of a `display`: the program's HTML under a policy it cannot loosen. Text is in
+ * The document shown in the frame of a `display-html`: the program's HTML under a policy it cannot loosen. Text is in
  * the page's font, code (`code`, `pre`, `kbd`, `samp`) in its monospace font; the program's styles can use them as
  * `var(--sans)` and `var(--mono)`, which fitFrame sets to the page's.
  */
@@ -341,7 +341,7 @@ function htmlFrame(html) {
     return frame;
 }
 
-/** One entry of the program's output: text (errors in a second colour), or the frame of a `display`. */
+/** One entry of the program's output: text (errors in a second colour), or the frame of a `display-html`. */
 export function outputItem({ stream, text }) {
     return stream === "html" ? htmlFrame(text) : h("span", { class: stream }, text);
 }

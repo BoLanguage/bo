@@ -37,7 +37,7 @@
         </div>
         <div id="editor" class="editor" aria-label="Source code"></div>
         <div class="editor-foot"><button id="editor-clear" class="link" type="button" title="Empty the editor">Clear</button></div>
-        <h2>Next</h2>
+        <h2 id="next-heading">Next</h2>
         <div id="next"></div>
         <h2>Running <span class="subtle" title="An op called last in a list replaces its caller (a tail call), so fewer levels show than the source nests">innermost first</span></h2>
         <div id="frames"></div>
@@ -75,15 +75,15 @@
     <main id="main">
       <div id="content" class="content">
         <section class="hero" aria-label="Prompt">
-          <h1 class="wordmark"><img class="mascot" src="../images/mascot.png" alt="" width="470" height="706">Bo <span>Playground</span></h1>
+          <h1 class="wordmark"><a href="https://bo-lang.org" target="_blank" rel="noopener" title="bo-lang.org, the Bo website (opens in a new tab)"><img class="mascot" src="../images/mascot.png" alt="" width="470" height="706">Bo <span>Playground</span></a></h1>
           <div id="version" class="runtime"></div>
           <div id="puzzle-goal" hidden></div>
           <form id="repl" class="prompt" autocomplete="off">
             <button id="plus" class="plus" type="button" aria-label="More actions" title="More actions">
               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
             </button>
-            <input id="repl-input" aria-label="Bo code" spellcheck="false" autocomplete="off" autofocus
-                   placeholder="Type some Bo, for example 1 2 +">
+            <input id="repl-input" aria-label="Bo code" spellcheck="false" autocomplete="off" enterkeyhint="go"
+                   placeholder="Type some Bo, e.g. 1 2 +">
             <button id="send" class="send" aria-label="Run" title="Run (Enter)">
               <svg class="send-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
               <svg class="stop-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
@@ -123,6 +123,13 @@
             <div id="library"></div>
           </details>
         </section>
+
+        <footer class="page-foot">
+          <a href="https://bo-lang.org" target="_blank" rel="noopener">bo-lang.org</a> &middot;
+          <a href="https://github.com/BoLanguage/bo/blob/main/doc/README.md" target="_blank" rel="noopener">Docs</a> &middot;
+          <a href="https://github.com/BoLanguage/bo" target="_blank" rel="noopener">GitHub</a> &middot;
+          <a href="https://bo-lang.org/privacy.html" target="_blank" rel="noopener">Privacy</a>
+        </footer>
       </div>
     </main>
   </div>

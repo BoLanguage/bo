@@ -135,11 +135,6 @@ PUSH
     (says)
 PUSH
 
-;display ( L H -- ) show the HTML string H where the host can render it (the playground does), otherwise write the string L
-
-    (drop emits)
-    (display)
-PUSH
 
 ;? ( n -- ) print yes if n is true, No otherwise, and a newline
 

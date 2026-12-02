@@ -1,7 +1,7 @@
 // Tests for the onboarding state, its steps and the arrow geometry (no DOM needed).
 // Usage: node playground/test_onboarding.mjs
 import assert from "node:assert/strict";
-import { ARROW, arrowPlacement, arrowRect, cardPlacement, union } from "./arrow.mjs";
+import { ARROW, arrowPlacement, arrowRect, cardPlacement, narrowArrowPlacement, union } from "./arrow.mjs";
 import { createOnboarding, describeStep, EXPRESSION, STEP_COUNT } from "./onboarding.mjs";
 
 const tests = [];
@@ -79,6 +79,15 @@ test("the editor step points at the tab when the editor is closed and at the Nex
     assert.equal(describeStep(2, { editorOpen: true }).arrow.side, "right");
 });
 
+test("where the editor is stacked below the page, the editor step points at the + menu, or below Next", () => {
+    const closed = describeStep(2, { editorStacked: true });
+    assert.equal(closed.target, "#repl");
+    assert.equal(closed.arrow.side, "left", "at the + button, whose menu opens the editor there");
+    assert.match(closed.body, /\+ menu/);
+    const open = describeStep(2, { editorStacked: true, editorOpen: true });
+    assert.deepEqual([open.target, open.arrow.side], ["#next-heading", "top"], "above the Next heading, pointing down");
+});
+
 test("without an editor no step points at it or mentions it", () => {
     for (let step = 0; step < STEP_COUNT; step++) {
         const { target, title, body } = describeStep(step, { editorAvailable: false });
@@ -91,10 +100,12 @@ test("each step's arrow stands where the guide says", () => {
     assert.equal(describeStep(0).arrow.side, "right", "beside the send button");
     assert.equal(describeStep(3).arrow.side, "bottom", "below the picker");
     assert.equal(describeStep(4).arrow.side, "left", "beside the + button");
-    for (let step = 0; step < STEP_COUNT; step++) {
-        const { arrow } = describeStep(step, { stackItems: 1, stackVisible: true });
-        assert.ok(arrow && ["left", "right", "top", "bottom"].includes(arrow.side), `step ${step}`);
-    }
+    for (const editorAvailable of [true, false])
+        for (let step = 0; step < STEP_COUNT; step++) {
+            const { arrow } = describeStep(step, { stackItems: 1, stackVisible: true, editorAvailable });
+            assert.ok(arrow && ["left", "right", "top", "bottom"].includes(arrow.side), `step ${step}, editor ${editorAvailable}`);
+        }
+    assert.equal(describeStep(2, { editorAvailable: false }).arrow.side, "bottom", "on a phone, below the prompt's middle");
 });
 
 test("back goes to the step before, and stops at the first", () => {
@@ -135,6 +146,19 @@ test("an arrow can stand along its side, and is not drawn where it would not fit
     assert.equal(arrowPlacement(rect(300, 400, 690, 50), "right", view), null, "no room on the right");
     assert.equal(arrowPlacement(rect(20, 400, 100, 50), "left", view), null, "no room on the left");
     assert.equal(arrowPlacement(rect(300, 400, 100, 50), "diagonal", view), null, "not a side");
+});
+
+test("on a phone the arrow points up or down at its target, above the sheet", () => {
+    const above = { width: 390, height: 500 }; // the part of the window above the guide's sheet
+    const prompt = rect(16, 200, 358, 50);
+    const right = narrowArrowPlacement(prompt, "right", above);
+    assert.equal(right.rotate, 90, "a step with its arrow on the right gets it below the target, pointing up");
+    assert.equal(right.x, 16 + 358 - 25, "under the round button at the right end (half the height in)");
+    assert.equal(narrowArrowPlacement(prompt, "left", above).x, 16 + 25, "the left one under the button at the left end");
+    assert.equal(narrowArrowPlacement(prompt, "top", above).rotate, 270, "above it points down");
+    const low = rect(16, 440, 358, 40); // no room below it before the sheet
+    assert.equal(narrowArrowPlacement(low, "bottom", above).rotate, 270, "then it stands above, pointing down");
+    assert.equal(narrowArrowPlacement(rect(16, 0, 358, 500), "bottom", above), null, "no room on either side");
 });
 
 test("the rectangle of an arrow is as wide as it is long when it is horizontal", () => {

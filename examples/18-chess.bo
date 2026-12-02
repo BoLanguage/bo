@@ -1,7 +1,7 @@
 
 ; Chess: a two-player (human vs human) game played at the prompt, typing moves as
 ; Bo code, with the full rules of chess and a collection of famous games to replay.
-; In the playground the board is a table with coloured squares (it uses display,
+; In the playground the board is a table with coloured squares (see __display,
 ; which shows HTML there and plain text in a terminal).
 ;
 ;   play                start a new game
@@ -23,6 +23,12 @@
 ; untimed, makes the game untimed.
 
 "../include/std.bo" require
+
+;__display ( L H -- ) show the HTML string H where the runtime can (the playground has
+;display-html), otherwise write the string L
+    (((display-html) EXISTS) (nip display-html) (drop emits) ifte)
+    (__display)
+PUSH
 
 ; ----- Squares
 
@@ -115,7 +121,7 @@ PUSH
     (__cell)
 PUSH
 
-;__boardhtml ( -- S ) the board as an HTML table, for display
+;__boardhtml ( -- S ) the board as an HTML table, for __display
     (
     "<style>
 .board { border-collapse: collapse; font-size: 36px; line-height: 1; margin: 4px 0; }
@@ -145,9 +151,9 @@ PUSH
 
 ;board ( -- ) show the board with rank 8 at the top, the move number, the side to move
 ;and, when the game is timed, each player's clock; the playground shows the board as a
-;coloured table (see display), a terminal as text
+;coloured table (see __display), a terminal as text
     (
-    __boardtext __boardhtml display                         ; a table where it can be shown
+    __boardtext __boardhtml __display                       ; a table where it can be shown
         (__over)
         ()
         ("Move " emits __fullmove emit ": " emits __turn 0 > ("White") ("Black") branch emits " to move" says)
@@ -983,4 +989,4 @@ p { margin: 0.9em 0 0; }
 <li>Type <code>chess-games</code> to list them, then a game's name to replay it (e.g. <code>opera-game</code>).</li>
 </ul>
 <p>Have fun!</p>"
-display
+__display

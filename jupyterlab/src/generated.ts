@@ -281,7 +281,6 @@ export const adapterNames = new Set<string>([
   "emit",
   "say",
   "says",
-  "display",
   "?",
   "ps",
   "null",

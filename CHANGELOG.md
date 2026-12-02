@@ -6,6 +6,39 @@ a patch bump only fixes or optimizes. The current version lives in the
 `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read 
 for their banner and `--version`.
 
+## Unreleased
+
+- Removed `display` from `include/io.bo`: rich output is now the playground's own. A prelude,
+  `playground/prelude.bo`, is loaded on every playground machine after the standard library (its
+  ops count as library) and defines `display-html` ( H -- ), which shows the HTML string `H` in a
+  frame of its own as `display` did, and `isplayground` ( -- 1 ). Other runtimes do not have
+  them, so a program tests for them with `EXISTS` and writes plain text otherwise; playground-only
+  ops can be added to the prelude. `wasm/bo.mjs` no longer defines any op: with `onDisplay` it
+  only creates the device `/dev/html` that `display-html` writes to.
+- The chess example defines `__display` ( L H -- ), which uses `display-html` where it exists
+  and writes the text otherwise; its output is unchanged.
+- Playground: a stepped Run is drawn every frame again (the stacks, the output and the panels),
+  instead of at most every 250 ms; only the editor's marker of the line being run moves at most
+  every 250 ms while the program runs, since placing it makes the browser lay out the whole page.
+  With the stacks panel updated in place and the editor's private ops hidden, a Run of the chess
+  example followed by a replay of Scholar's mate takes about 0.75 s.
+- Playground: the mascot and title link to the website (bo-lang.org, in a new tab), and a footer
+  links to the website, the docs, GitHub and the privacy notice.
+- Playground on phones and tablets: the page no longer focuses the prompt or the editor by itself
+  (on load, after a puzzle or an example is chosen, after Clear), which opened the keyboard over
+  the page; on a phone, running a line closes the keyboard so that the result shows. On phones
+  the prompt has less room around its buttons and a shorter placeholder ("Type some Bo, e.g.
+  1 2 +"), and on touch screens 16px text, so that iPhones do not zoom into it. A puzzle's goal
+  wraps like ordinary text, code included.
+- Playground on tablets and other windows 900px wide or less: the editor, stacked with the page
+  there, comes after the prompt and the stacks (before the footer) instead of above everything;
+  "Show editor" scrolls to it. The guide works there as on phones: its arrows point up or down at
+  their targets (they pointed sideways, off the screen, or at the editor's tab, hidden there), and
+  with the editor closed its editor step points at the `+` menu, which opens it.
+- Playground on phones: the guide ("Start here") points at each step's target too. Its card is a
+  sheet along the bottom of the screen, so the target is scrolled above the sheet and the arrow
+  stands below or above it, pointing up or down; it had no arrow on phones.
+
 ## 0.4.2 (2026-12-01)
 
 - Added the `TIME` primitive `(k -- t)` (default-stack wrapper `time`): the current time in

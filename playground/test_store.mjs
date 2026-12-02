@@ -29,16 +29,17 @@ test("start creates the machine and reports its version", async () => {
     assert.ok(state().machine.counts.library > 100);
 });
 
-test("display sends its HTML as an entry of its own, in order with the text", async () => {
+test("display-html, from the playground's prelude, sends its HTML as an entry of its own, in order with the text", async () => {
     const { actions, state } = await create();
-    await actions.evaluate('"before " emits "plain" "<b>one</b>" display "" "<i>two</i>" display "after" says');
+    await actions.evaluate('"before " emits "<b>one</b>" display-html "<i>two</i>" display-html "after" says isplayground');
     assert.deepEqual(state().output, [
         { stream: "stdout", text: "before " },
         { stream: "html", text: "<b>one</b>" },
         { stream: "html", text: "<i>two</i>" },
         { stream: "stdout", text: "after\n" },
     ]);
-    assert.ok(!state().machine.stacks.some((s) => s.name === "display"), "the playground's display is library");
+    assert.deepEqual(top(state), ["1"]);
+    assert.deepEqual(state().machine.stacks.map((s) => s.name), [""], "the prelude's ops are library");
 });
 
 test("the editor's program is a source file: its private ops are hidden and its own", async () => {

@@ -49,10 +49,11 @@ release schedule.
   For instance, the system can suggest code that the user has to replicate by dragging 
   items on the stack, or vice versa.
 - **Chunks sized by time**. A Run steps the program in chunks of a fixed number of ops
-  (`RUN_CHUNK`), each a round trip between the page and the machine's worker (about 20 ms, mostly
-  waiting). Sizing chunks by time instead (e.g. running for about 50 ms each) would make far
-  fewer round trips on long runs: roughly halving the remaining time of the chess example followed
-  by a replay of Scholar's mate (about 3 s), while Pause would still answer within a chunk.
+  (`RUN_CHUNK`), each a round trip between the page and the machine's worker. Sizing chunks by time
+  instead (e.g. running for about 50 ms each) would keep the page as responsive whatever the ops
+  cost, and make fewer round trips on long runs, while Pause would still answer within a chunk.
+  It matters less now: the chess example followed by a replay of Scholar's mate (about 160 chunks)
+  runs in about 0.75 s.
 
 ### Playground+
 

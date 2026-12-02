@@ -1,0 +1,19 @@
+; The playground's prelude. Every machine of the playground loads it after the standard library, before what is
+; loaded so far counts as library, so its ops are library ops of the playground. Other runtimes do not have them:
+; a program that can do without one tests for it with EXISTS, for example
+;
+;   (((display-html) EXISTS) (nip display-html) (drop emits) ifte) (__display) PUSH
+;
+; shows HTML in the playground and writes its plain text elsewhere.
+
+;isplayground ( -- 1 ) true in the playground; elsewhere the op does not exist, so test it with (isplayground) EXISTS
+
+    (1)
+    (isplayground)
+PUSH
+
+;display-html ( H -- ) show the HTML string H in the output, in a frame of its own (see the playground's README)
+
+    ("/dev/html" "w" open dup -rot puts close)
+    (display-html)
+PUSH

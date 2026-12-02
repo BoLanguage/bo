@@ -30,6 +30,25 @@ export function arrowPlacement(target, side, viewport, { along = 0.5 } = {}) {
     return fits ? { x: Math.round(x), y: Math.round(y), rotate: ROTATION[side] } : null;
 }
 
+/**
+ * On a phone the card is a sheet along the bottom of the window, so the arrow stands above or below its target,
+ * pointing down or up, in the part of the window above the sheet (`view` is that part). A step that puts its arrow
+ * on the target's left or right side gets it below the target instead, under that end: half the target's height
+ * in from it, which is under the middle of a round button at the end of a pill such as the prompt. The preferred
+ * side is tried first, then the other one; null when neither fits.
+ */
+export function narrowArrowPlacement(target, side, view, { along = 0.5 } = {}) {
+    const horizontal = side === "left" || side === "right";
+    const inset = Math.min(0.5, target.height / 2 / target.width);
+    const at = horizontal ? (side === "left" ? inset : 1 - inset) : along;
+    const sides = side === "top" ? ["top", "bottom"] : ["bottom", "top"];
+    for (const vertical of sides) {
+        const placement = arrowPlacement(target, vertical, view, { along: at });
+        if (placement) return placement;
+    }
+    return null;
+}
+
 /** The rectangle an arrow placement covers. */
 export function arrowRect({ x, y, rotate }) {
     const horizontal = rotate === 0 || rotate === 180;
