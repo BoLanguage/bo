@@ -80,12 +80,27 @@ the visible stack arrangement the goal. `09-submit-stack-program.bo` shows a puz
 No stacks are displayed on a fresh page or after "Reset everything" (which `exit` typed at the
 prompt does too, with a message giving the exit status). Once something is on a stack
 they appear (the space above the title shrinks) and stay, showing "empty" when nothing is left.
-Hovering over a stack shows icons for quick operations: duplicate, swap the top two, drop the
-top, and empty it. Clicking one writes the line it stands for under the prompt (for example
-`1 () ROLL`, or `1 (s) PUSH (s) ROLL` for a stack named `s`, because
+Each stack's title bar has a second row, at the right, with icons for quick operations, shown while the
+pointer is over the stack (always on touch screens): on a named stack, copy its top
+to the default stack (`TOP`) and move it there (`POP`); on every stack, duplicate the top, swap the top
+two, drop the top, and empty it. Clicking one writes the line it stands for under the prompt (for example
+`(s) TOP`, `1 () ROLL`, or `1 (s) PUSH (s) ROLL` for a stack named `s`, because
 `PICK` and `ROLL` read their index from the stack itself) and evaluates it like
-anything typed there. Locked stacks and, for library ops the program redefined, everything but
-Drop are disabled. Locked stacks have a purple outline and a `locked` badge in their header.
+anything typed there. On a locked stack only Top, which just reads it, is enabled; a library op the
+program redefined offers Top, and Pop and Drop for what the program added.
+Locked stacks have a purple outline and a `locked` badge in their header. A named stack's name runs
+its op when clicked: the line is just the name (`sq`), as if typed at the prompt. It is underlined under
+the pointer (dotted on touch screens), and disabled while the stack is empty.
+
+Strings are lists of character codes, so the panel can read them as text. An item that is likely text (two
+characters or more, with an ASCII letter, and otherwise printable ASCII, newlines, tabs, or letters and symbols
+such as accents and chess pieces) gets its text as a grey hint beside it: `(72 105)` reads `"Hi"`,
+`((104 105) (121 111))` reads `("hi" "yo")`, with `\n`, `\t`, `\"` and `\\` escaped. Items longer than the
+panel shows (160 characters) end in "…", and so does their text.
+
+Each stack's count shows how it changed with the last action, `+n` in green or `-n` in red. A stack that has just
+appeared counts as having been empty (`1 +1`), and its items are marked as new; a library op the program has just
+redefined counts from the library's own definitions.
 
 Fast run: Run starts the program on a fresh machine without the stepper, which is faster (about 2x
 on the examples) but can only be paused by a breakpoint (`@`); while it runs, the Pause button reads Stop and restarts the machine. A program already loaded in

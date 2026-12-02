@@ -505,24 +505,31 @@ h2 { margin: 1rem 0 0.4rem; font-size: 0.8rem; text-transform: uppercase; letter
 /* the "top → bottom" hint in the default stack's title bar */
 .orientation { color: var(--muted); font-size: 0.75rem; }
 
-/* quick operations: they cover the right end of the header while the pointer is over the stack */
-.stack header { position: relative; }
-.tools { position: absolute; top: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 0.1rem; padding: 0 0.3rem 0 1.4rem;
-         background: linear-gradient(to right, transparent, var(--bg) 1.2rem); opacity: 0; pointer-events: none; transition: opacity 0.12s; }
+/* quick operations: on a row of their own under the name, at the right, so that they cover nothing; shown while the
+   pointer is over the stack (or a tool has the focus), always on touch screens. Their row keeps its room, so that
+   nothing moves when they appear. */
+.stack header { flex-wrap: wrap; row-gap: 0.1rem; }
+.tools { flex-basis: 100%; display: flex; justify-content: flex-end; align-items: center; gap: 0.1rem; margin: 0 -0.3rem;
+         opacity: 0; pointer-events: none; transition: opacity 0.12s; }
 .stack:hover .tools, .stack:focus-within .tools { opacity: 1; pointer-events: auto; }
+@media (hover: none) {
+    .tools { opacity: 1; pointer-events: auto; }
+}
 .tool { display: grid; place-items: center; width: 1.7rem; height: 1.7rem; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
 .tool:hover:not(:disabled) { background: var(--hover); color: var(--text); border: 0; }
 .tool:disabled { opacity: 0.3; }
 .tool .icon-svg { display: grid; place-items: center; }
 .stack:not(.wide) .tool-swap .icon-svg { transform: rotate(90deg); }
+.stack.wide h3 { white-space: nowrap; }
+/* a named stack's name runs its op: plain text that is underlined under the pointer (dotted on touch screens) */
+.stack h3 .run-name { padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left;
+                      word-break: inherit; cursor: pointer; text-underline-offset: 0.18em; }
+.stack h3 .run-name:hover:not(:disabled) { text-decoration: underline; background: none; }
+.stack h3 .run-name:disabled { cursor: default; opacity: 1; }
 @media (hover: none) {
-    .tools { position: static; opacity: 1; pointer-events: auto; background: none; padding: 0; margin-left: auto; }
-    /* the tools always take room: the title bar wraps them to a second row rather than squeeze the name */
-    .stack header { flex-wrap: wrap; row-gap: 0.1rem; }
-    .stack h3 { min-width: min(100%, 7rem); }
-    .stack.wide h3 { flex: none; white-space: nowrap; }
-    .depth, .orientation { white-space: nowrap; }
+    .stack h3 .run-name:not(:disabled) { text-decoration: underline dotted; }
 }
+.depth, .orientation { white-space: nowrap; }
 /* item count in the title bar, with the +n / -n change since the last action */
 .depth { color: var(--muted); font-size: 0.8rem; }
 .depth .up { color: var(--user); }

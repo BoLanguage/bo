@@ -6,7 +6,7 @@ a patch bump only fixes or optimizes. The current version lives in the
 `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read 
 for their banner and `--version`.
 
-## Unreleased
+## 0.4.3 (2026-12-02)
 
 - Removed `display` from `include/io.bo`: rich output is now the playground's own. A prelude,
   `playground/prelude.bo`, is loaded on every playground machine after the standard library (its
@@ -30,6 +30,19 @@ for their banner and `--version`.
   the prompt has less room around its buttons and a shorter placeholder ("Type some Bo, e.g.
   1 2 +"), and on touch screens 16px text, so that iPhones do not zoom into it. A puzzle's goal
   wraps like ordinary text, code included.
+- Playground: each stack's quick operations are on a row of their own under its name, at the right,
+  still shown while the pointer is over the stack (always on touch screens), instead of covering
+  the right end of its title bar. Named
+  stacks also offer Top (`(s) TOP`, copy the top to the default stack) and Pop (`(s) POP`, move it
+  there); Top is enabled on locked stacks and on library ops the program redefined, since it only
+  reads them. Clicking a named stack's name runs its op, as typing the name at the prompt does
+  (the name is underlined under the pointer).
+- Playground: the grey hint beside a likely string also reads non-ASCII letters and symbols
+  (accents, chess pieces), newlines and tabs (escaped as `\n` and `\t`), lists of strings, such
+  as `("hi" "yo")`, and the strings inside mixed lists.
+- Playground: a stack that has just appeared shows how it changed, as the others do: `1 +1`, with
+  its items marked as new (it counts as having been empty; a library op the program has just
+  redefined counts from the library's definitions). It showed no change before.
 - Playground on tablets and other windows 900px wide or less: the editor, stacked with the page
   there, comes after the prompt and the stacks (before the footer) instead of above everything;
   "Show editor" scrolls to it. The guide works there as on phones: its arrows point up or down at

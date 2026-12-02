@@ -53,6 +53,17 @@ test("textHint reads lists of printable character codes as text", () => {
     assert.equal(textHint("l", "(300 400)"), null);
     assert.equal(textHint("n", "42"), null);
     assert.equal(textHint("l", "((72) (105))"), null);
+    assert.equal(textHint("l", "((104 105) (121 111))"), '("hi" "yo")', "a list of strings");
+    assert.equal(textHint("l", "(9812 32 75 105 110 103)"), '"\u2654 King"', "any letters or symbols, with ASCII letters");
+    assert.equal(textHint("l", "(72 10 105)"), '"H\\ni"', "a newline is written as an escape");
+});
+
+test("the hint reads cut items, mixed lists and escapes", () => {
+    assert.equal(textHint("l", "(72 105 34 92)"), '"Hi\\"\\\\"', "quotes and backslashes are escaped");
+    assert.equal(textHint("l", "((72 105) dup 3)"), '("Hi" dup 3)', "only the lists of codes change");
+    assert.equal(textHint("l", "(72 101 108 108 111 32 119 111 114\u2026"), '"Hello wo\u2026',
+        "a cut item: its last code may be cut short, so it is left out");
+    for (const text of ["(1.5 2)", "()", "(dup *)", "(65)"]) assert.equal(textHint("l", text), null, text);
 });
 
 test("inlineCodeParts marks paired backticks as code without parsing other markup", () => {

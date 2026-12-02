@@ -23,6 +23,10 @@ test("the lines are the documented primitives", () => {
     assert.equal(stackOperationCode("S", "clear"), "(S) CLEAR");
     assert.equal(stackOperationCode("S", "dup"), "0 (S) PUSH (S) PICK");
     assert.equal(stackOperationCode("S", "swap"), "1 (S) PUSH (S) ROLL");
+    assert.equal(stackOperationCode("S", "top"), "(S) TOP");
+    assert.equal(stackOperationCode("S", "pop"), "(S) POP");
+    assert.equal(stackOperationCode("S", "run"), "S", "clicking a name runs the op, as typing it does");
+    assert.throws(() => stackOperationCode("", "run"));
     assert.throws(() => stackOperationCode("", "twirl"));
 });
 
@@ -59,6 +63,24 @@ test("on a named stack they work too, without leaving anything on the default st
     assert.equal(out.stderr, "");
 });
 
+test("running a stack's op by its name", async () => {
+    const { bo, out } = await fresh();
+    bo.eval("(dup *) (sq) PUSH 7");
+    assert.equal(bo.eval(stackOperationCode("sq", "run")), true);
+    assert.deepEqual(items(bo, ""), ["49"]);
+    assert.equal(out.stderr, "");
+});
+
+test("on a named stack, Top copies its top to the default stack and Pop moves it there", async () => {
+    const { bo, out } = await fresh();
+    bo.eval("1 (S) PUSH 2 (S) PUSH");
+    assert.equal(bo.eval(stackOperationCode("S", "top")), true);
+    assert.deepEqual([items(bo, "S"), items(bo, "")], [["1", "2"], ["2"]]);
+    assert.equal(bo.eval(stackOperationCode("S", "pop")), true);
+    assert.deepEqual([items(bo, "S"), items(bo, "")], [["1"], ["2", "2"]]);
+    assert.equal(out.stderr, "");
+});
+
 test("an operation on an empty stack fails with the machine's own error", async () => {
     const { bo, out } = await fresh();
     assert.equal(bo.eval(stackOperationCode("", "drop")), false);
@@ -68,25 +90,27 @@ test("an operation on an empty stack fails with the machine's own error", async 
 test("operations are offered according to the stack's depth", () => {
     const stack = (depth, extra = {}) => ({ name: "S", origin: "user", depth, locked: false, ...extra });
     const enabled = (s) => Object.fromEntries(availableOperations(s).map((o) => [o.op, o.enabled]));
-    assert.deepEqual(enabled(stack(0)), { dup: false, swap: false, drop: false, clear: false });
-    assert.deepEqual(enabled(stack(1)), { dup: true, swap: false, drop: true, clear: true });
-    assert.deepEqual(enabled(stack(2)), { dup: true, swap: true, drop: true, clear: true });
+    assert.deepEqual(enabled(stack(0)), { top: false, pop: false, dup: false, swap: false, drop: false, clear: false });
+    assert.deepEqual(enabled(stack(1)), { top: true, pop: true, dup: true, swap: false, drop: true, clear: true });
+    assert.deepEqual(enabled(stack(2)), { top: true, pop: true, dup: true, swap: true, drop: true, clear: true });
     assert.deepEqual(availableOperations(stack(2)).map((o) => o.op), OPERATIONS);
-    assert.deepEqual(enabled(stack(5, { locked: true })), { dup: false, swap: false, drop: false, clear: false });
-    assert.match(availableOperations(stack(5, { locked: true }))[0].title, /locked/);
+    assert.deepEqual(enabled(stack(5, { locked: true })), { top: true, pop: false, dup: false, swap: false, drop: false, clear: false },
+        "a locked stack can still be read");
+    assert.match(availableOperations(stack(5, { locked: true }))[1].title, /locked/);
 });
 
-test("a library stack the program changed only offers dropping what the program added", () => {
+test("a library stack the program changed offers copying its top, and taking out only what the program added", () => {
     const shadow = (depth) => ({ name: "map", origin: "shadows", depth, baseDepth: 1, locked: false });
-    assert.deepEqual(availableOperations(shadow(2)).map((o) => [o.op, o.enabled]), [["drop", true]]);
-    assert.deepEqual(availableOperations(shadow(1)).map((o) => [o.op, o.enabled]), [["drop", false]]);
+    assert.deepEqual(availableOperations(shadow(2)).map((o) => [o.op, o.enabled]), [["top", true], ["pop", true], ["drop", true]]);
+    assert.deepEqual(availableOperations(shadow(1)).map((o) => [o.op, o.enabled]), [["top", true], ["pop", false], ["drop", false]]);
 });
 
 test("the default stack is offered everything it can do", async () => {
     const { bo } = await fresh();
     bo.eval("1 2");
     const main = bo.state().stacks[0];
-    assert.deepEqual(availableOperations(main).map((o) => o.enabled), [true, true, true, true]);
+    assert.deepEqual(availableOperations(main).map((o) => [o.op, o.enabled]),
+        [["dup", true], ["swap", true], ["drop", true], ["clear", true]], "no Top or Pop: it is the stack they copy to");
 });
 
 let failed = 0;

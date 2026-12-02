@@ -80,13 +80,79 @@ export function splitItems(text) {
     return items;
 }
 
-/** A list of printable character codes, such as "(72 105)", read as text: "Hi". */
-export function textHint(kind, text) {
+// Reading lists of character codes as text, for the hint beside an item. A string in Bo is a list of code points,
+// so a list such as (72 105) can be shown as the string literal "Hi", and a list of them, ((104 105) (121 111)) say,
+// as ("hi" "yo"). Long items come cut by the machine (ending in "…"): what is there is read, and the "…" kept.
+
+/** The item `text` as a tree: `{list: [...], open}` for a list (open: cut before its ")"), a string for an atom. */
+function parseItem(text) {
+    const cut = text.endsWith("\u2026");
+    const tokens = (cut ? text.slice(0, -1) : text).match(/[()]|[^\s()]+/g) ?? [];
+    if (cut && tokens.length && !/^[()]$/.test(tokens.at(-1))) tokens.pop(); // the last atom may be cut short
+    const root = { list: [], open: false };
+    const open = [root];
+    for (const token of tokens) {
+        if (token === "(") {
+            const list = { list: [], open: true };
+            open.at(-1).list.push(list);
+            open.push(list);
+        } else if (token === ")") {
+            if (open.length > 1) open.pop().open = false;
+        } else open.at(-1).list.push(token);
+    }
+    return { value: root.list[0], cut };
+}
+
+/** The characters of a list of code points, or null if it is not one. */
+function listChars(node) {
+    if (typeof node !== "object" || node.list.length === 0) return null;
+    const chars = [];
+    for (const atom of node.list) {
+        if (typeof atom !== "string" || !/^\d+$/.test(atom)) return null;
+        const code = Number(atom);
+        if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return null;
+        if (code < 32 && code !== 9 && code !== 10) return null; // other control characters: not text
+        chars.push(String.fromCodePoint(code));
+    }
+    return chars.join("");
+}
+
+const literal = (chars, open) => `"${chars.replace(/[\\"]/g, "\\$&").replace(/\n/g, "\\n").replace(/\t/g, "\\t")}${open ? "" : '"'}`;
+
+/**
+ * The item `text` of kind `kind` with its lists of character codes written as strings, or null when it has none.
+ * `accept(chars)` says which character runs count as text.
+ */
+function itemAsText(kind, text, accept) {
     if (kind !== "l") return null;
-    const codes = splitItems(text);
-    if (codes.length < 2 || !codes.every((c) => /^\d{2,3}$/.test(c))) return null;
-    const chars = codes.map(Number);
-    return chars.every((c) => c >= 32 && c < 127) ? `"${String.fromCharCode(...chars)}"` : null;
+    const { value, cut } = parseItem(text);
+    if (!value) return null;
+    let strings = 0;
+    const show = (node) => {
+        if (typeof node === "string") return node;
+        const chars = listChars(node);
+        if (chars !== null && accept(chars)) {
+            strings++;
+            return literal(chars, node.open);
+        }
+        return `(${node.list.map(show).join(" ")}${node.open ? "" : ")"}`;
+    };
+    const shown = show(value);
+    return strings ? shown + (cut ? "\u2026" : "") : null;
+}
+
+// Text that is likely meant as text, not numbers that happen to be codes: two characters or more, an ASCII letter,
+// and otherwise printable ASCII, newlines and tabs, or letters, marks and symbols (accents, chess pieces).
+const LIKELY_TEXT = /^(?=.*[A-Za-z])[\x20-\x7e\n\t\p{L}\p{M}\p{S}]{2,}$/su;
+
+/**
+ * The hint shown beside an item that reads as text: the item with its lists of character codes written as strings,
+ * when every one of them is likely text. "(72 105)" gives "Hi".
+ */
+export function textHint(kind, text) {
+    let doubtful = false;
+    const shown = itemAsText(kind, text, (chars) => LIKELY_TEXT.test(chars) || !(doubtful = true));
+    return shown && !doubtful ? shown : null;
 }
 
 // Icons are fixed markup (never built from data); they draw with the current text colour.
@@ -95,6 +161,9 @@ const ICONS = {
     swap: '<path d="M7 7h13M16 3l4 4-4 4M17 17H4M8 13l-4 4 4 4"/>',
     drop: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
     clear: '<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>',
+    // up and out of the stack (the default stack is drawn above the others): kept in its box, or taken out of it
+    top: '<rect x="4" y="14" width="16" height="7" rx="2"/><path d="M12 11V3M8 7l4-4 4 4"/>',
+    pop: '<path d="M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M12 17V3M8 7l4-4 4 4"/>',
     idea: '<path d="M9 18h6M10 22h4M8.2 14.5A7 7 0 1 1 15.8 14.5c-1.1.8-1.8 2-1.8 3.5h-4c0-1.5-.7-2.7-1.8-3.5z"/>',
 };
 
@@ -118,11 +187,25 @@ function stackTools(stack, tools) {
                           disabled: !enabled || tools.disabled, onClick: () => tools.onOperation(stack.name, op) }, icon(op))));
 }
 
-function item([kind, text], fresh) {
+/** An item's text and tooltip, with the hint of a likely string beside it. */
+function itemView(kind, text) {
     const hint = textHint(kind, text);
-    return h("li", { class: `item kind-${kind}${fresh ? " fresh" : ""}`, title: hint ? `${text}  =  ${hint}` : text },
-        h("span", { class: "text" }, text),
-        hint && h("span", { class: "hint" }, hint));
+    return { title: hint ? `${text}  =  ${hint}` : text,
+             content: [h("span", { class: "text" }, text), hint && h("span", { class: "hint" }, hint)] };
+}
+
+function item([kind, text], fresh) {
+    const { title, content } = itemView(kind, text);
+    return h("li", { class: `item kind-${kind}${fresh ? " fresh" : ""}`, title }, content);
+}
+
+/** A named stack's name, which runs its op when clicked (as typing the name at the prompt does). */
+function runName(stack, tools) {
+    if (!tools) return stack.name;
+    const empty = stack.depth < 1;
+    return h("button", { class: "run-name", type: "button", disabled: tools.disabled || empty,
+                         title: empty ? `${stack.name} is empty: nothing to run` : `Run ${stack.name}`,
+                         onClick: () => tools.onOperation(stack.name, "run") }, stack.name);
 }
 
 /** How many leading items of `stack` are unchanged from `before`; the rest are new. */
@@ -141,7 +224,7 @@ export function stackColumn(stack, before, tools) {
     const top = [...stack.items].map((entry, index) => item(entry, index >= same)).reverse();
     return h("section", { class: `stack origin-${stack.origin}${stack.locked ? " is-locked" : ""}`, "data-name": stack.name },
         h("header", {},
-            h("h3", {}, stack.name === "" ? "default" : stack.name),
+            h("h3", {}, stack.name === "" ? "default" : runName(stack, tools)),
             stack.origin === "shadows" && originBadge("shadows"),
             stack.locked && lockBadge(),
             h("span", { class: "depth", title: "number of items" },
@@ -160,11 +243,9 @@ export function defaultStackRow(stack, before, tools) {
     const delta = before ? stack.depth - before.depth : 0;
     const chips = stack.items.map((entry, index) => {
         const [kind, text] = entry;
-        const hint = textHint(kind, text);
+        const { title, content } = itemView(kind, text);
         const isTop = index === stack.items.length - 1;
-        return h("li", { class: `chip kind-${kind}${index >= same ? " fresh" : ""}${isTop ? " top" : ""}`,
-                         title: hint ? `${text}  =  ${hint}` : text },
-            h("span", { class: "text" }, text), hint && h("span", { class: "hint" }, hint));
+        return h("li", { class: `chip kind-${kind}${index >= same ? " fresh" : ""}${isTop ? " top" : ""}`, title }, content);
     }).reverse();
     return h("section", { class: `stack origin-default wide${stack.locked ? " is-locked" : ""}`, "data-name": "" },
         h("header", {},
@@ -190,6 +271,16 @@ export function visibleStacks(stacks, hiddenNames = [], hiddenPrefixes = []) {
 }
 
 /**
+ * What a stack that was not listed before the last action held then: nothing (it shows "+n", and its items as new),
+ * or for a library op the program has just redefined, the library's own definitions (`baseDepth` of them, at the
+ * bottom of the stack).
+ */
+function unlisted(stack) {
+    const base = stack.origin === "shadows" ? stack.baseDepth ?? 0 : 0;
+    return { depth: base, items: stack.items.slice(0, Math.max(0, base - (stack.hidden ?? 0))), hidden: stack.hidden };
+}
+
+/**
  * With a `cache` (`{}` that the caller keeps between calls), the panel is updated in place: a stack whose
  * contents, previous contents and tools are the same as last time keeps its element, and only the changed
  * ones are replaced. In a program with many stacks a step usually changes only a few of them, and moving
@@ -203,7 +294,7 @@ export function stacksPanel(machine, previous, tools, hiddenNames, hiddenPrefixe
     const views = cache?.views ?? new Map();
     const used = new Map();
     const view = (stack, build) => {
-        const was = before.get(stack.name);
+        const was = before.get(stack.name) ?? (previous ? unlisted(stack) : undefined);
         if (!cache) return build(stack, was, tools);
         const key = JSON.stringify([stack, was ?? null, Boolean(tools?.disabled)]);
         const kept = views.get(stack.name);
