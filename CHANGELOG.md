@@ -10,7 +10,7 @@ for their banner and `--version`.
 
 - Renamed `on` to `into` in `include/control.bo`: `on` was ambiguous (on/off). `into`
   evaluates the elements of L with the stack selected by S as the current stack, so numbers
-  and lists land on S unwrapped and ops run there; with () it is apply.
+  and lists land on S unwrapped and ops run there; with () and (ROOT) it is apply.
 
 ## 0.4.3 (2026-12-02)
 
