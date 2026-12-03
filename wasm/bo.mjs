@@ -12,8 +12,11 @@ import createBoModule from "./build/bo-core.mjs";
  * @param {(html: string) => void} [options.onDisplay] receives what a program writes to the device
  *   `/dev/html` (which exists only with it), each time the program closes it: HTML to show, which the host
  *   must render isolated (it is the program's, untrusted). The playground's `display-html` writes there.
+ * @param {() => void} [options.onClear] is called each time a program closes the device `/dev/clear`
+ *   (which exists only with it): what it showed so far may be cleared, as the next output replaces it.
+ *   The playground's `clear-output` opens and closes it.
  */
-export async function createBo({ onOutput = () => {}, autoload = "include/std.bo", input = "", onDisplay = null } = {}) {
+export async function createBo({ onOutput = () => {}, autoload = "include/std.bo", input = "", onDisplay = null, onClear = null } = {}) {
     const decoder = new TextDecoder();
     const encoder = new TextEncoder();
     let stdin = encoder.encode(input);
@@ -52,12 +55,27 @@ export async function createBo({ onOutput = () => {}, autoload = "include/std.bo
         });
         FS.mkdev("/dev/html", device);
     };
+    // `/dev/clear` calls onClear when closed, after what the program wrote before; what is written to it is ignored.
+    const clearDevice = (FS) => {
+        const device = FS.makedev(64, 1);
+        FS.registerDevice(device, {
+            open: () => Module._fflush(0),
+            write: (stream, buffer, offset, length) => length,
+            close: () => {
+                flush("stdout");
+                flush("stderr");
+                onClear();
+            },
+        });
+        FS.mkdev("/dev/clear", device);
+    };
 
     const Module = await createBoModule({
         noInitialRun: true,
         preRun: [(m) => {
             m.FS.init(() => (stdinPos < stdin.length ? stdin[stdinPos++] : null), sink("stdout"), sink("stderr"));
             if (onDisplay) htmlDevice(m.FS);
+            if (onClear) clearDevice(m.FS);
         }],
     });
     // ccall copies string arguments onto the small wasm stack, which long programs overflow.

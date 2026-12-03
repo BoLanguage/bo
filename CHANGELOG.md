@@ -6,6 +6,32 @@ a patch bump only fixes or optimizes. The current version lives in the
 `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read 
 for their banner and `--version`.
 
+## Unreleased
+
+- The chess example (`examples/18-chess.bo`) can be played against the computer. `play` now takes
+  the number of people who play: `2 play` is a game between two players, `1 play` a game against Bo,
+  who plays Black and answers each of your moves (only the board after its answer is shown), and
+  `0 play` shows Bo playing against itself to the end of the game. `bot-move` lets Bo play the next
+  move in any game. What the game says, such as "Bo played e7 e5.", comes after the board. Bo is
+  written in Bo: it tries each of its legal moves and what the opponent could win with its best
+  answer (a capture, with a one-step exchange estimate, or a promotion), counts material in
+  centipawns, plays a mate in one, scores a stalemate as a draw, prefers central squares, pawn
+  advances and castling a little, and breaks ties with a pseudo-random number seeded from `now`. An
+  answer takes about 0.15-0.4 s in the playground.
+- Playground: a new prelude op, `clear-output` ( -- ), lets the next output replace what the program
+  has shown so far, as the output of a new prompt line does; what is shown stays until the new output
+  has loaded, so a picture drawn again changes in place without blinking. `0 play` in the chess example
+  uses it to redraw one board after each of Bo's moves (a terminal still shows every board).
+  `wasm/bo.mjs` provides it as the device `/dev/clear`, with the option `onClear`.
+- Playground: stopping a stuck prompt line (the send button turns into a stop button after three seconds)
+  still replaces the machine, but now clears that line's output, which nothing could go on from, and
+  loads again the program the machine had loaded (an editor program that ran to its end, or a puzzle),
+  so that its ops are back; a note says what happened. For example, stopping `0 play` in the chess
+  example leaves the game's ops ready for a new `n play`. A stuck editor program keeps its output.
+  `doc/planned-updates.md` describes stopping a run as an error instead, which would keep the machine.
+- Playground: the frames of `display-html` get the page's accent colour as `var(--accent)`, besides
+  `var(--sans)` and `var(--mono)`; the chess example's help uses it for its commands.
+
 ## 0.5.0 (2026-12-03)
 
 - Replaced `on` in `include/control.bo` with `@` ( L S -- ... ), "run L at S": it evaluates the

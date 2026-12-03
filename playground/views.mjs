@@ -412,7 +412,8 @@ const MONO_FACES = [[400, "normal"], [700, "normal"], [400, "italic"]].map(([wei
 /**
  * The document shown in the frame of a `display-html`: the program's HTML under a policy it cannot loosen. Text is in
  * the page's font, code (`code`, `pre`, `kbd`, `samp`) in its monospace font; the program's styles can use them as
- * `var(--sans)` and `var(--mono)`, which fitFrame sets to the page's.
+ * `var(--sans)` and `var(--mono)`, and the page's accent colour (blue, lighter in the dark theme) as `var(--accent)`,
+ * which fitFrame sets to the page's.
  */
 export function htmlDocument(html) {
     return `<!doctype html><html><head><meta charset="utf-8">` +
@@ -422,13 +423,14 @@ export function htmlDocument(html) {
         `code, pre, kbd, samp { font-family: var(--mono, monospace); }</style></head><body>${html}</body></html>`;
 }
 
-/** Gives the frame's document the text colour and fonts of the page, and the height of its content. */
+/** Gives the frame's document the text colour, accent colour and fonts of the page, and the height of its content. */
 export function fitFrame(frame) {
     const root = frame.contentDocument?.documentElement;
     if (!root) return;
     root.style.color = getComputedStyle(frame).color;
     root.style.setProperty("--sans", getComputedStyle(document.body).fontFamily);
     root.style.setProperty("--mono", getComputedStyle(document.documentElement).getPropertyValue("--mono"));
+    root.style.setProperty("--accent", getComputedStyle(document.documentElement).getPropertyValue("--accent"));
     frame.style.height = `${root.scrollHeight}px`;
 }
 

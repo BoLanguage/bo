@@ -63,7 +63,9 @@ export function createStore(createClient, { files = {}, input = "", chunk = RUN_
     let stopRequested = false;
     let queue = Promise.resolve();
     // A prompt evaluation replaces the output, but only once it prints something: the previous output (a chess
-    // board, say) stays in place while the new one is computed, instead of disappearing until then.
+    // board, say) stays in place while the new one is computed, instead of disappearing until then. It is
+    // "prompt" from the start of an evaluation until its first output, and "clear" after clear-output; an
+    // evaluation that printed nothing empties the output, but one that ends with clear-output keeps it.
     let staleOutput = false;
 
     const set = (patch) => {
@@ -72,6 +74,11 @@ export function createStore(createClient, { files = {}, input = "", chunk = RUN_
         for (const listener of listeners) listener(state);
     };
     const onOutput = (text, stream) => {
+        // clear-output: the next output replaces what is shown, as a new prompt evaluation's does
+        if (stream === "clear") {
+            staleOutput = "clear";
+            return;
+        }
         const current = staleOutput ? [] : state.output;
         const last = current[current.length - 1];
         const output =
@@ -236,7 +243,7 @@ export function createStore(createClient, { files = {}, input = "", chunk = RUN_
      */
     evaluate: (code) => enqueue(async () => {
         set({ echo: code, source: "prompt" });
-        staleOutput = true;
+        staleOutput = "prompt";
         try {
             if (!state.ready) await initMachine();
             const info = { code };
@@ -251,10 +258,10 @@ export function createStore(createClient, { files = {}, input = "", chunk = RUN_
                     if (result === "paused") set({ pausedAtPrompt: true });
                 }
                 await refresh();
-                if (staleOutput) set({ output: [] }); // it printed nothing (before onEvent reports the output)
+                if (staleOutput === "prompt") set({ output: [] }); // it printed nothing (before onEvent reports the output)
             });
         } finally {
-            if (staleOutput) set({ output: [] });
+            if (staleOutput === "prompt") set({ output: [] });
         }
         const status = state.machine.exitCode;
         if (status < 0) return null;

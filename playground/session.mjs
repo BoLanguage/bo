@@ -30,7 +30,11 @@ export function createSession(onOutput) {
         async init({ files: newFiles = files, input: newInput = input, autoload = "include/std.bo" } = {}) {
             files = newFiles;
             input = newInput;
-            bo = await createBo({ onOutput, autoload, input, onDisplay: (html) => onOutput(html, "html") });
+            bo = await createBo({
+                onOutput, autoload, input,
+                onDisplay: (html) => onOutput(html, "html"),
+                onClear: () => onOutput("", "clear"),
+            });
             if (autoload === "include/std.bo") {
                 preludeText ??= await readPrelude();
                 bo.writeFile(PRELUDE, preludeText);

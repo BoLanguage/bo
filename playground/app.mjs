@@ -74,6 +74,9 @@ $("theme").addEventListener("click", () => {
 // ---------------------------------------------------------------- editor sidebar and loaded program
 
 let loadedDoc = null; // the text of the program loaded into the machine
+// The program whose definitions the machine holds, loaded again when a stuck prompt line is stopped (which replaces
+// the machine): an editor program that ran to its end, or a puzzle's setup. Null when there is none.
+let reloadable = null;
 let userEdited = false; // the editor holds text the user wrote
 let settingDoc = false;
 
@@ -143,6 +146,7 @@ async function startFresh() {
     actions.setPuzzleTitle(null);
     setDoc("");
     loadedDoc = null;
+    reloadable = null;
     $("example").value = "";
     pickerChoice = "";
     sidebar.close();
@@ -155,23 +159,50 @@ $("layout").addEventListener("transitionend", (event) => {
 
 async function step() {
     const code = editor.getDoc();
-    if (!isActive()) loadedDoc = code; // before the action: renders during it show this program
+    if (!isActive()) {
+        loadedDoc = code; // before the action: renders during it show this program
+        reloadable = null;
+    }
     await actions.step(code);
 }
 
 async function run() {
     const code = editor.getDoc();
     const fresh = !isActive();
-    if (fresh) loadedDoc = code;
+    if (fresh) {
+        loadedDoc = code;
+        reloadable = null;
+    }
     // a program already loaded in the stepper is finished there; fast run starts new ones
     if (fresh && store.getState().fastRun) await actions.runFast(code);
     else await actions.run(code);
+    if (fresh && store.getState().status === "done") reloadable = { code, setup: false };
 }
 
 async function restart() {
     const code = editor.getDoc();
     loadedDoc = code;
+    reloadable = null;
     await actions.restart(code);
+}
+
+/**
+ * Replaces a machine that does not respond. When it was stuck on a prompt line, the output of that line is cleared,
+ * since nothing can go on from it, and the program it had loaded (see reloadable) is loaded again, so that its ops
+ * are back; what was on its stacks is lost. A stuck program of the editor keeps its output, to see how far it got.
+ */
+async function stopMachine() {
+    const again = store.getState().source === "prompt" ? reloadable : null;
+    await actions.kill("stopped");
+    if (store.getState().source === "prompt") actions.clearOutput();
+    if (again?.setup) await actions.setup(again.code);
+    else if (again) {
+        loadedDoc = again.code;
+        await actions.runFast(again.code);
+    }
+    toast(again
+        ? "Stopped: the machine was restarted and the program loaded again. Its stacks start afresh."
+        : "Stopped: the machine was restarted. Everything is empty.", { ms: 6000 });
 }
 
 // ---------------------------------------------------------------- rendering
@@ -372,7 +403,7 @@ $("run").addEventListener("click", run);
 $("stop").addEventListener("click", () => actions.stop());
 $("restart").addEventListener("click", restart);
 $("abort").addEventListener("click", () => actions.abort());
-$("kill").addEventListener("click", () => actions.kill());
+$("kill").addEventListener("click", stopMachine);
 $("mode").addEventListener("change", (event) => actions.setMode(event.target.value));
 $("stdin").addEventListener("change", (event) => actions.setInput(event.target.value));
 $("stdin-clear").addEventListener("click", () => {
@@ -433,7 +464,7 @@ async function runAtPrompt(code) {
 $("repl").addEventListener("submit", async (event) => {
     onboardingActivity();
     event.preventDefault();
-    if ($("send").classList.contains("stop")) return actions.kill("stopped");
+    if ($("send").classList.contains("stop")) return stopMachine();
     const code = promptInput.value;
     if (!code.trim()) return;
     promptHistory.add(code);
@@ -590,7 +621,9 @@ $("example").addEventListener("change", async (event) => {
         const code = puzzle.source;
         setDoc(code);
         loadedDoc = null;
+        reloadable = null;
         await actions.setup(code);
+        reloadable = { code, setup: true };
         focusPrompt();
         toast("Puzzle ready: enter a value at the prompt, then run guess.", { ms: 6000 });
         return;
@@ -606,6 +639,7 @@ $("example").addEventListener("change", async (event) => {
     actions.setPuzzleTitle(null);
     setDoc(sources[`examples/${example.file}`]);
     loadedDoc = null;
+    reloadable = null;
     await actions.reset();
     openEditor({ focus: true });
 });

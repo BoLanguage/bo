@@ -1,16 +1,21 @@
 
-; Chess: a two-player (human vs human) game played at the prompt, typing moves as
-; Bo code, with the full rules of chess and a collection of famous games to replay.
+; Chess: a game played at the prompt, typing moves as Bo code, against another person or
+; against Bo, a small computer player written in Bo, with the full rules of chess and a
+; collection of famous games to replay.
 ; In the playground the board is a table with coloured squares (see __display,
 ; which shows HTML there and plain text in a terminal).
 ;
-;   play                start a new game
+;   2 play              start a new game between two players
+;   1 play              start a new game against Bo: you play White, Bo answers as Black
+;   0 play              watch Bo play against itself, to the end of the game
+;   bot-move            let Bo play the next move, in any game
 ;   e2 e4 move          move the piece on e2 to e4 (a pawn reaching the last rank
 ;                       becomes a queen; castle by moving the king two squares: e1 g1 move)
 ;   e7 e8 "N" promote   move a pawn to the last rank and promote it to a knight; the piece
 ;                       is "Q", "R", "B" or "N", or its name ("queen", ...), in any case
 ;   board               show the board again
-;   untimed, timed      hide the players' clocks, or show them again (the default)
+;   untimed, timed      hide the players' clocks, or show them again (the default), for this
+;                       game and the next ones
 ;   chess-games         list the famous games; type a game's name to replay it
 ;
 ; Rules: every piece moves as in chess, including captures, pawn double steps,
@@ -486,8 +491,14 @@ PUSH
     (__reps)
 PUSH
 
+;__say ( S -- ) write the string S and a newline, unless the move is being played quietly
+;(a move of yours against Bo, whose answer comes with the board)
+    ((__quiet) get (drop) (says) branch)
+    (__say)
+PUSH
+
 ;__draw ( S -- ) announce the draw for the reason in the string S and end the game
-    ("Draw by " emits emits "." says 1 (__over) set)
+    ("Draw by " swap append "." append __say 1 (__over) set)
     (__draw)
 PUSH
 
@@ -523,7 +534,7 @@ PUSH
                 (
                     (__halfmove 100 >=)
                     ("the fifty-move rule" __draw)
-                    (__check ("Check!" says) when)
+                    (__check ("Check!" __say) when)
                 ifte
                 )
             ifte
@@ -532,8 +543,8 @@ PUSH
         )
         (
         __check
-            ("Checkmate! " emits __turn 0 > ("Black") ("White") branch emits " wins." says)
-            ("Stalemate: it's a draw." says)
+            ("Checkmate! " __turn 0 > ("Black") ("White") branch append " wins." append __say)
+            ("Stalemate: it's a draw." __say)
         branch
         1 (__over) set
         )
@@ -595,19 +606,27 @@ PUSH
     0 (__bclock) set
     __now (__since) set             ; when the side to move started thinking, or () if untimed
     5 (__promo) set                 ; the piece type a pawn reaching the last rank becomes
+    2 (__players) set               ; how many people play (see play)
+    0 (__quiet) set                 ; whether a move is played without showing the board
+    null (__notes) set              ; what to say under the board when it is next shown
     )
     (__reset)
 PUSH
 
 __reset
 
-;play ( -- ) start a new game
+;__note ( S -- ) say the string S under the board, when it is next shown
+    ((__notes) get swap unit append (__notes) set)
+    (__note)
+PUSH
+
+;__show ( -- ) show the board, then the notes kept for it; when Bo plays itself in the
+;playground, the board is redrawn in place (see clear-output in playground/prelude.bo)
     (
-    __reset
-    board
-    "Use <from> <to> move to make a move (e.g. e2 e4 move), play to restart." says
+    (__players) get 0 = (clear-output) EXISTS and (clear-output) when
+    board (__notes) get (apply says) foreach null (__notes) set
     )
-    (play)
+    (__show)
 PUSH
 
 ;__domove ( -- ) play the move from __from to __to, already known to be legal,
@@ -627,7 +646,8 @@ PUSH
     __turn neg (__turn) set
     __irrev (0 (__halfmove) set null (__history) set) ((__halfmove) incr) branch
     (__history) get __poskey unit append (__history) set
-    board __status
+    1 (__moved) set
+    (__quiet) get not (__show) when __status
     )
     (__domove)
 PUSH
@@ -636,7 +656,7 @@ PUSH
 ;belongs to the side to move and the move is legal; otherwise say why not
     (
         (__over)
-        (board "The game is over: use play to start again." says)
+        (board "The game is over: use n play to start again." says)
         (
             ((__board) get (__from) get -> __turn * 0 >)
             (
@@ -653,12 +673,30 @@ PUSH
     (__trymove)
 PUSH
 
+;__whitemove ( q -- ) run q, which plays a move or says why it cannot; in a game against
+;Bo, a move of White's is played quietly and Bo answers as Black, so that the board is shown
+;once, after the answer
+    (
+    0 (__moved) set
+    (__players) get 1 = __turn 0 > and dup (__vsbo) set (__quiet) set
+    apply
+    0 (__quiet) set
+    (__vsbo) get (__moved) get and ((__over) (__show __status) (__botmove) ifte) when
+    )
+    (__whitemove)
+PUSH
+
+;__humanmove ( -- ) play the move from __from to __to as __trymove does (see __whitemove)
+    ((__trymove) __whitemove)
+    (__humanmove)
+PUSH
+
 ;move ( from to -- ) move the piece on from to to, if it is a legal move for the side to move;
 ;a pawn reaching the last rank becomes a queen
     (
     (__to) set (__from) set
     5 (__promo) set
-    __trymove
+    __humanmove
     )
     (move)
 PUSH
@@ -693,7 +731,7 @@ PUSH
     (
     __pieceof (__promo) set (__to) set (__from) set
         (__over)
-        (__trymove)
+        (__humanmove)
         (
             (__promo 0 =)
             (board "Promote to Q, R, B or N (or queen, rook, bishop, knight)." says)
@@ -702,7 +740,7 @@ PUSH
                 (__board) get (__from) get -> __turn =                  ; a pawn of yours
                 (__to) get apply drop __turn 0 > (7) (0) branch = and   ; to the last rank
                 )
-                (__trymove)
+                (__humanmove)
                 (board "Only a pawn reaching the last rank can be promoted." says)
             ifte
             )
@@ -713,13 +751,231 @@ PUSH
     (promote)
 PUSH
 
+; ----- The computer player
+
+; Bo looks two half-moves ahead: each of its legal moves, and what the opponent could win
+; with its best answer, a capture or a promotion. It counts material in centipawns (pawn
+; 100, knight 320, bishop 330, rook 500, queen 900), plays a mate in one when it sees one,
+; scores a stalemate as a draw, likes central squares, pawn advances and castling a
+; little, and breaks ties with a pseudo-random number, so that it does not always play
+; the same game. Its globals start with __b, so that they do not clash with those of the
+; rules, which it calls on boards of its own.
+
+;__value ( p -- v ) the value of piece p in centipawns, whatever its side (0 for a king or an empty square)
+    (abs 1 + (0 100 320 330 500 900 0) swap nth apply)
+    (__value)
+PUSH
+
+;__name ( sq -- S ) the name of square sq, such as "e2"
+    (apply 97 + swap 49 + pair)
+    (__name)
+PUSH
+
+;__moves ( B s -- L ) every legal move (from to) of side s on board B, with the castling
+;rights and en passant square in __rights and __ep
+    (
+    (__bms) set (__bmB) set
+    null (__squares) get
+        (
+        apply dup (__bmf) set (__bmB) get swap -> __bms * 0 >
+            (
+            (__bmB) get (__bmf) get __targets
+                (
+                (__bmB) get (__bmf) get rot apply dup (__bmt) set __legalmove
+                ((__bmf) get (__bmt) get pair unit append) when
+                )
+            foreach
+            )
+        when
+        )
+    foreach
+    )
+    (__moves)
+PUSH
+
+;__material ( B -- m ) the material on board B, positive when White is ahead
+    (apply drop 0 (apply dup __value swap sign * +) foldl)
+    (__material)
+PUSH
+
+;__centre ( sq -- n ) how central the square sq is: 0 on the edge to 3 in the middle four
+    (apply 2 * 7 - abs swap 2 * 7 - abs max 7 swap - 2 //)
+    (__centre)
+PUSH
+
+;__place ( p sq -- n ) how much Bo likes piece p on square sq, in centipawns: knights and
+;bishops in the centre, pawns in the centre and advanced, the king away from it
+    (
+    swap dup sign (__bps) set abs
+    (
+        (dup __centre 5 * swap apply drop __bps 0 > () (7 swap -) branch 4 * +)
+        (__centre 10 *)
+        (__centre 5 *)
+        (drop 0)
+        (__centre 2 *)
+        (__centre -10 *)
+    )
+    swap nth apply apply
+    )
+    (__place)
+PUSH
+
+;__rand ( n -- k ) a pseudo-random integer from 0 to n-1 (the Park-Miller generator)
+    ((__bseed) get 16807 * 2147483647 mod dup (__bseed) set swap mod)
+    (__rand)
+PUSH
+
+((now) EXISTS) (now 1000 * floor) (1) ifte 2147483646 mod 1 + (__bseed) set
+
+;__threat ( t -- g ) what the opponent wins by capturing the piece of Bo's on square t of
+;board __bB, 0 if it cannot: the piece's value, less the value of the cheapest capturer
+;when Bo defends the square and can take back
+    (
+    dup (__btt) set
+        ((__bB) get swap __turn neg __attacked)
+        (
+        (__bB) get (__btt) get -> __value (__btv) set
+        (__squares) get
+            (apply (__bB) get over -> __turn * 0 < ((__bB) get swap (__btt) get __legalmove) (drop 0) branch)
+        filter
+            (dup null =)
+            (drop 0)
+            (
+            10000 (apply (__bB) get swap -> abs (100 320 330 500 900 2000) swap nth apply min) foldl
+            (__bB) get (__btt) get __turn __attacked
+            (neg __btv + 0 max) (drop __btv) branch
+            )
+        ifte
+        )
+        (0)
+    ifte
+    )
+    (__threat)
+PUSH
+
+;__promotion ( -- g ) what the opponent wins by promoting a pawn on board __bB, 0 if it cannot
+    (
+    __turn 0 > (1) (6) branch (__bpr) set           ; the rank from which its pawns promote
+    0 0 1 7 ::
+        (
+        apply __bpr swap pair dup (__bpf) set (__bB) get swap -> __turn neg =
+            (
+            (__bB) get (__bpf) get __targets
+                (
+                (__bB) get (__bpf) get rot apply dup (__bpt) set __legalmove
+                ((__bB) get (__bpt) get -> __value 800 + max) when
+                )
+            foreach
+            )
+        when
+        )
+    foreach
+    )
+    (__promotion)
+PUSH
+
+;__danger ( -- g ) the most the opponent can win with one move on board __bB
+    (
+    __promotion
+    (__squares) get
+        (
+        apply (__bB) get over -> dup __turn * 0 > swap abs 6 < and
+        (__threat max) (drop) branch
+        )
+    foreach
+    )
+    (__danger)
+PUSH
+
+;__score ( M -- n ) how good the move M (from to) is for the side to move, in centipawns
+;of material after the opponent's best answer, plus Bo's taste and a random tie-break
+    (
+    apply (__bto) set (__bfrom) set
+    (__board) get (__bfrom) get -> (__bp) set
+    (__board) get (__bto) get -> __value                                    ; what it takes
+    __bp abs 1 = (__bto) get apply drop dup 0 = swap 7 = or and (800 +) when    ; a promotion
+    __bp abs 1 = (__bto) get apply nip (__bfrom) get apply nip \= and
+    (__board) get (__bto) get -> 0 = and (100 +) when                       ; en passant
+    __bm0 + (__bm) set
+    __bp (__bto) get __place __bp (__bfrom) get __place -
+    __bp abs 6 = (__bto) get apply nip (__bfrom) get apply nip - abs 2 = and (40 +) when   ; castling
+    10 __rand + (__btaste) set
+    (__board) get (__bfrom) get (__bto) get __after (__bB) set
+    () (__ep) set                                                           ; the state the opponent moves in
+    (__brights) get (apply dup (__bfrom) get \= swap (__bto) get \= and) filter (__rights) set
+        ((__bB) get __turn neg __hasmove)
+        (__bm __danger - __btaste +)
+        (((__bB) get __turn neg __kingof __turn __attacked) (1000000) (0) ifte)  ; mate or stalemate
+    ifte
+    )
+    (__score)
+PUSH
+
+;__choose ( -- from to ) the move Bo plays for the side to move
+    (
+    (__board) get __turn __moves
+    (__ep) get (__bep) set (__rights) get (__brights) set
+    (__board) get __material __turn * (__bm0) set
+    -10000000 (__bbest) set
+        (
+        apply dup __score
+        dup (__bbest) get > ((__bbest) set (__bmove) set) (2drop) branch
+        )
+    foreach
+    (__bep) get (__ep) set (__brights) get (__rights) set
+    (__bmove) get apply
+    )
+    (__choose)
+PUSH
+
+;__botmove ( -- ) Bo plays a move for the side to move, in a game that is on
+    (
+    5 (__promo) set
+    __choose (__to) set (__from) set
+    "Bo played " (__from) get __name append " " append (__to) get __name append "." append __note
+    __domove
+    )
+    (__botmove)
+PUSH
+
+;bot-move ( -- ) let Bo play the next move, in any game; in a game against Bo, it then also
+;answers as Black
+    (
+        (__over)
+        (board "The game is over: use n play to start again." says)
+        ((__botmove) __whitemove)
+    ifte
+    )
+    (bot-move)
+PUSH
+
+;play ( n -- ) start a new game for n people: 2 play is a game between two players, 1 play a
+;game against Bo, who plays Black, and 0 play shows Bo playing against itself to the end
+    (
+        (depth 0 = (1) (dup (0 1 2) swap unit swap in not) branch)
+        (depth 0 > (drop) when "Use 2 play (two players), 1 play (you against Bo) or 0 play (Bo against Bo)." says)
+        (
+        __reset
+        dup (__players) set
+        (
+            ("Bo plays both sides." __note __show (__over not) (__botmove) loop)
+            ("You play White against Bo. Use <from> <to> move to make a move (e.g. e2 e4 move), 1 play to restart." __note __show)
+            ("Use <from> <to> move to make a move (e.g. e2 e4 move), 2 play to restart." __note __show)
+        )
+        swap 1 + nth apply apply
+        )
+    ifte
+    )
+    (play)
+PUSH
+
 ; ----- Famous games
 
 ; Each game is an op that starts a new game and plays its moves, showing the board
 ; after each one. Games that do not end can be continued with move.
 ;fools-mate: Fool's mate: the fastest possible checkmate (0-1)
     (
-    play
+    2 play
     f2 f3 move  e7 e5 move                  ; 1. f3 e5
     g2 g4 move  d8 h4 move                  ; 2. g4 Qh4#
     )
@@ -728,7 +984,7 @@ PUSH
 
 ;scholars-mate: Scholar's mate: the queen and bishop attack f7 (1-0)
     (
-    play
+    2 play
     e2 e4 move  e7 e5 move                  ; 1. e4 e5
     f1 c4 move  b8 c6 move                  ; 2. Bc4 Nc6
     d1 h5 move  g8 f6 move                  ; 3. Qh5 Nf6
@@ -739,7 +995,7 @@ PUSH
 
 ;legals-mate: Legal's mate: a queen sacrifice and a mate by three minor pieces, Legal vs Saint Brie, Paris 1750 (1-0)
     (
-    play
+    2 play
     e2 e4 move  e7 e5 move                  ; 1. e4 e5
     g1 f3 move  d7 d6 move                  ; 2. Nf3 d6
     f1 c4 move  c8 g4 move                  ; 3. Bc4 Bg4
@@ -753,7 +1009,7 @@ PUSH
 
 ;opera-game: The Opera Game: Paul Morphy vs Duke Karl of Brunswick and Count Isouard, Paris 1858 (1-0)
     (
-    play
+    2 play
     e2 e4 move  e7 e5 move                  ; 1. e4 e5
     g1 f3 move  d7 d6 move                  ; 2. Nf3 d6
     d2 d4 move  c8 g4 move                  ; 3. d4 Bg4
@@ -777,7 +1033,7 @@ PUSH
 
 ;immortal-game: The Immortal Game: Adolf Anderssen vs Lionel Kieseritzky, London 1851 (1-0)
     (
-    play
+    2 play
     e2 e4 move  e7 e5 move                  ; 1. e4 e5
     f2 f4 move  e5 f4 move                  ; 2. f4 exf4
     f1 c4 move  d8 h4 move                  ; 3. Bc4 Qh4+
@@ -807,7 +1063,7 @@ PUSH
 
 ;evergreen-game: The Evergreen Game: Adolf Anderssen vs Jean Dufresne, Berlin 1852 (1-0)
     (
-    play
+    2 play
     e2 e4 move  e7 e5 move                  ; 1. e4 e5
     g1 f3 move  b8 c6 move                  ; 2. Nf3 Nc6
     f1 c4 move  f8 c5 move                  ; 3. Bc4 Bc5
@@ -838,7 +1094,7 @@ PUSH
 
 ;game-of-the-century: The Game of the Century: Donald Byrne vs Bobby Fischer, New York 1956 (0-1)
     (
-    play
+    2 play
     g1 f3 move  g8 f6 move                  ; 1. Nf3 Nf6
     c2 c4 move  g7 g6 move                  ; 2. c4 g6
     b1 c3 move  f8 g7 move                  ; 3. Nc3 Bg7
@@ -886,7 +1142,7 @@ PUSH
 
 ;lasker-trap: The Lasker Trap in the Albin Countergambit: Black promotes to a knight with check (game goes on)
     (
-    play
+    2 play
     d2 d4 move  d7 d5 move                  ; 1. d4 d5
     c2 c4 move  e7 e5 move                  ; 2. c4 e5
     d4 e5 move  d5 d4 move                  ; 3. dxe5 d4
@@ -901,7 +1157,7 @@ PUSH
 
 ;loyd-stalemate: Sam Loyd's stalemate: the fastest stalemate with all pieces still on the board (1/2-1/2)
     (
-    play
+    2 play
     e2 e3 move  a7 a5 move                  ; 1. e3 a5
     d1 h5 move  a8 a6 move                  ; 2. Qh5 Ra6
     h5 a5 move  h7 h5 move                  ; 3. Qxa5 h5
@@ -918,7 +1174,7 @@ PUSH
 
 ;en-passant-demo: En passant: the pawn on e5 takes the pawn that has just passed it on d5 (game goes on)
     (
-    play
+    2 play
     e2 e4 move  g8 f6 move                  ; 1. e4 Nf6
     e4 e5 move  d7 d5 move                  ; 2. e5 d5
     e5 d6 move                              ; 3. exd6
@@ -928,7 +1184,7 @@ PUSH
 
 ;repetition-demo: Threefold repetition: both knights go out and back twice (1/2-1/2)
     (
-    play
+    2 play
     g1 f3 move  g8 f6 move                  ; 1. Nf3 Nf6
     f3 g1 move  f6 g8 move                  ; 2. Ng1 Ng8
     g1 f3 move  g8 f6 move                  ; 3. Nf3 Nf6
@@ -956,12 +1212,16 @@ PUSH
 
 ; ----- How to play
 
-; Loading the game only explains how to play; play starts a game.
+; Loading the game only explains how to play; n play starts a game.
 "Play chess at the Bo prompt
 
 How to play:
-  Type 'untimed play' to start a game, or 'timed play' to show the players' clocks too.
+  Type 'timed' or 'untimed' to show or hide the players' clocks (shown by default), for this game and the next ones.
+  Type '2 play' to start a two-player game.
+  Type '1 play' to play White against Bo, the computer, which answers each of your moves.
+  Type '0 play' to watch Bo play against itself.
   Type '<from> <to> move' to make a move (e.g. 'e2 e4 move').
+  Type 'bot-move' to let Bo play the next move, in any game.
   Type 'board' to see the board again.
 
 Replay famous games:
@@ -974,14 +1234,16 @@ body { line-height: 1.5; }
 h3 { margin: 0 0 0.5em; font-size: 1.2em; }
 h4 { margin: 0.9em 0 0.2em; font-size: 1em; }
 ul { margin: 0; padding-left: 1.4em; }
-code { font-weight: bold; }
+code { color: var(--accent, #3b6fd4); }
 p { margin: 0.9em 0 0; }
 </style>
 <h3>Play chess at the Bo prompt</h3>
 <h4>How to play</h4>
 <ul>
-<li>Type <code>untimed play</code> to start a game, or <code>timed play</code> to show the players' clocks too.</li>
+<li>Type <code>timed</code> or <code>untimed</code> to show or hide the players' clocks (shown by default).</li>
+<li>Type <code>2 play</code> to start a two-player game, <code>1 play</code> to play White against Bo, <code>0 play</code> to watch Bo play against itself.</li>
 <li>Type <code>&lt;from&gt; &lt;to&gt; move</code> to make a move (e.g. <code>e2 e4 move</code>).</li>
+<li>Type <code>bot-move</code> to let Bo play the next move, in any game.</li>
 <li>Type <code>board</code> to see the board again.</li>
 </ul>
 <h4>Replay famous games</h4>

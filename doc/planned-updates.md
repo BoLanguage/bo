@@ -27,6 +27,25 @@ release schedule.
 - **Asynchronous tasks**. Explore `ASYNC`/`AWAIT` after defining how tasks
   access stacks and op definitions, report errors, and handle cancellation.
 - **Profiler**. Consider a simple profiler for Bo.
+- **Interrupting a run as an error**. Stopping a run today discards the machine (the playground's
+  stop button replaces it and loads its program again) or the process (Ctrl-C in `bo`). Stopping
+  could instead raise an `Interrupt-Error` at the next op, so that the run unwinds like any error:
+  `call` cleanups run (`times`, `dip` and `try` tidy their private stacks), a program can protect its
+  invariants with `call` or `catch` (the chess example would put back the castling rights and en
+  passant square that its search changes for a while), and the machine, its ops and its stacks
+  survive. To decide or build:
+  - The runtime has to notice the request while it runs. A prompt line runs in one call into the
+    playground's worker, in the debugger's `free` mode, which counts nothing; it would need a mode
+    that keeps the specialized operations but checks a budget every so many ops, including on the
+    backward jumps of loops that never leave the specialized path, such as `0 (1) (1 +) loop`
+    (measure the cost). The native `bo` would set the request from a SIGINT handler.
+  - Nested runs (`PARALLEL`, `INCLUDE`, a comparison callback during a sort) are one op and cannot
+    stop half way; neither can a handler that catches every error and goes on. A second stop must
+    still replace the machine.
+  - Programs that keep invariants across several ops must be written for it: a stop between two
+    ops leaves anything not protected by `call` half done.
+  - The Python runtime would need the same, or the behaviour would be another difference between
+    the runtimes.
 - **Filesystem operations**. Simple FS integration ops (e.g., `cwd`, `cd`, `mkdir`, `rmdir`,
   `cp`, `mv`, `rm`), as well as ops to handle absolute/relative paths and compose
   file/directory names. A general `system` operation remains an alternative to evaluate,

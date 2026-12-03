@@ -42,6 +42,14 @@ test("display-html, from the playground's prelude, sends its HTML as an entry of
     assert.deepEqual(state().machine.stacks.map((s) => s.name), [""], "the prelude's ops are library");
 });
 
+test("clear-output lets the next output replace what was shown, and keeps it if nothing follows", async () => {
+    const { actions, state } = await create();
+    await actions.evaluate('"a" says "<b>x</b>" display-html clear-output "b" says "<i>y</i>" display-html');
+    assert.deepEqual(state().output, [{ stream: "stdout", text: "b\n" }, { stream: "html", text: "<i>y</i>" }]);
+    await actions.evaluate('"c" says clear-output');
+    assert.deepEqual(state().output, [{ stream: "stdout", text: "c\n" }]);
+});
+
 test("the editor's program is a source file: its private ops are hidden and its own", async () => {
     const { actions, state } = await create();
     await actions.run("(dup *) (__sq) PUSH\n(__sq 1 +) (sq1) PUSH");

@@ -1,8 +1,12 @@
 Play chess at the Bo prompt
 
 How to play:
-  Type 'untimed play' to start a game, or 'timed play' to show the players' clocks too.
+  Type 'timed' or 'untimed' to show or hide the players' clocks (shown by default), for this game and the next ones.
+  Type '2 play' to start a two-player game.
+  Type '1 play' to play White against Bo, the computer, which answers each of your moves.
+  Type '0 play' to watch Bo play against itself.
   Type '<from> <to> move' to make a move (e.g. 'e2 e4 move').
+  Type 'bot-move' to let Bo play the next move, in any game.
   Type 'board' to see the board again.
 
 Replay famous games:

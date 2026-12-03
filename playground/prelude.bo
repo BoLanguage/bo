@@ -17,3 +17,10 @@ PUSH
     ("/dev/html" "w" open dup -rot puts close)
     (display-html)
 PUSH
+
+;clear-output ( -- ) let the next output replace what the program has shown so far, as the output of a new
+;prompt line does: what is shown stays until then, so a program redrawing a picture (a chess board, say) does not blink
+
+    ("/dev/clear" "w" open close)
+    (clear-output)
+PUSH

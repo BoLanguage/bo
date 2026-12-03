@@ -36,7 +36,10 @@ On a phone (a narrow touch screen, `(max-width: 600px) and (pointer: coarse)` wh
 playground is the prompt alone: no editor, so no examples, "Write your own", fast run, editor toggle or
 sharing, and the guide skips them. Puzzles stay, as they are played at the prompt. A shared link runs its
 program at the prompt, as if typed there, with its code shown below it. On any screen, a prompt run that
-has not ended after three seconds turns the send button into a stop button, which replaces the machine.
+has not ended after three seconds turns the send button into a stop button, which replaces the machine:
+the line's output is cleared, and the program the machine had loaded (an editor program that ran to its
+end, or a puzzle) is loaded again, so its ops are back, but what was on its stacks is lost (a chess game,
+say); a note says which. A stuck program of the editor keeps its output, to see how far it got.
 
 On a touch screen (`pointer: coarse`, phones and tablets) the page never focuses the prompt or the editor by
 itself, since that would open the keyboard over the page: you tap them. On a phone, running a line also
@@ -117,8 +120,8 @@ on the examples) but can only be paused by a breakpoint (`breakpoint`); while it
 the stepper (paused) is still finished by Run in the stepper.
 
 The prelude, `prelude.bo`, is loaded on every machine after the standard library, so its ops count as
-library; it holds the playground's own ops, which other runtimes do not have: `isplayground` ( -- 1 )
-and `display-html` ( H -- ). A program that uses one and should also run elsewhere tests for it with
+library; it holds the playground's own ops, which other runtimes do not have: `isplayground` ( -- 1 ),
+`display-html` ( H -- ) and `clear-output` ( -- ). A program that uses one and should also run elsewhere tests for it with
 `EXISTS`. Add further playground-only ops there.
 
 Rich output: `display-html` shows the HTML string `H` in the output, so a program can draw tables,
@@ -133,7 +136,15 @@ come from a shared link), so the frame is sandboxed without scripts, and a conte
 it use only inline styles, `data:` images and fonts, and the playground's own fonts: nothing runs and
 nothing is fetched from elsewhere. Text in the frame is in the page's font and colour, and `code`, `pre`,
 `kbd` and `samp` in its monospace font; the program's styles can use them as `var(--sans)` and
-`var(--mono)`.
+`var(--mono)`, and the page's accent colour as `var(--accent)` (give it a fallback, such as
+`var(--accent, #3b6fd4)`, for other hosts). The fonts and colours are those of the theme when the frame
+was shown.
+
+`clear-output` lets the next output replace what the program has shown so far, as the output of a new
+prompt line does. What is shown stays until the new output has loaded, so a program that redraws a
+picture calls it before each one and the picture changes in place: `0 play` in the chess example shows
+one board, redrawn after each of Bo's moves. `wasm/bo.mjs` provides it as the device `/dev/clear`
+(the option `onClear`).
 
 The header shows the state: green ready, yellow paused, blue running, red error.
 
