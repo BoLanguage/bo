@@ -84,7 +84,7 @@ async function main() {
         [16, "keyword.control.bo", "constant.numeric.bo"],
         [19, "keyword.control.bo", "constant.numeric.bo"],
         [22, "entity.name.function.instructions.bo", "keyword.control.bo"],
-        [32, "source.bo", "keyword.control.bo"],
+        [32, "keyword.control.bo", "constant.numeric.bo"],
     ]);
     check("List.unit Control.call Error.rethrow", null, [
         [0, "source.bo", "entity.name.type.error.bo"],

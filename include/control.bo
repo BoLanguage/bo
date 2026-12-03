@@ -49,17 +49,10 @@ PUSH
     (bi)
 PUSH
 
-;into ( L S -- ... ) evaluate the elements of L with the stack selected by S as the current stack, as (S) APPLY does after pushing L onto S: numbers and lists land on S unwrapped, ops run there; with () or (ROOT) it is apply
+;@ ( L S -- ... ) run L at S: evaluate the elements of L with the stack selected by S as the current stack, as (S) APPLY does after pushing L onto S, so numbers and lists land on S unwrapped and ops run there; with () it is apply
 
-    (
-    dup () = 
-    over (ROOT) = 
-    or
-        (drop apply) 
-        (tuck PUSH APPLY) 
-    branch
-    )
-    (into)
+    (dup (PUSH) dip APPLY)
+    (@)
 PUSH
 
 ;times ( .. q n -- .. ) run q n times (not at all if n is not positive); q sees the stack below its arguments

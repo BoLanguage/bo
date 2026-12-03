@@ -436,7 +436,7 @@ static int user_step(Machine *m, Instr *ins) {
     if (!literal && (!ins->st || (!ins->st->len && ins->st->native))) return 0;
     Frame *f = &m->ctl[m->ctl_len - 1];
     return f->kind == FR_CODE && !in_library(m, f->a) &&
-           (literal || !is_default_wrapper(m, ins->st, ins->v, "@", "BREAKPOINT"));
+           (literal || !is_default_wrapper(m, ins->st, ins->v, "breakpoint", "BREAKPOINT"));
 }
 
 /* does an instruction count as a step (a pause point) in the current mode? */

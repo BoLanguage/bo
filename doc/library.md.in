@@ -2,12 +2,13 @@
 
 Bo starts with kernel primitives only; the command-line programs then load
 `include/core.bo` (skip it with `--bare`). It installs
-the default-stack wrapper of every selected-stack primitive: lowercase for
-spelled names such as `unit` and `drop`, and a symbol alone where one exists,
-such as `+` for `ADD` and `=` for `EQUAL` (a symbol has no uppercase form, so it
-cannot be confused with the primitive and no spelled twin like `add` is
-defined). Every wrapper is an ordinary, unlocked definition such as
-`(() ADD) (+) PUSH`. Focused library
+the default-stack wrapper of every selected-stack primitive, named by its
+lowercase spelling (`unit` for `UNIT`, `add` for `ADD`); a primitive with a
+natural symbol also gets the symbol, such as `+` for `ADD` and `=` for `EQUAL`.
+Every wrapper is an ordinary, unlocked definition made directly from its
+primitive, such as `(() ADD) (add) PUSH` and `(() ADD) (+) PUSH`, so the two
+names are independent: redefining one leaves the other alone. The library's
+own code uses the symbols. Focused library
 modules (`stack`, `logic`, `control`, `math`, `list`, `value`, `dict`, `stream`,
 `io`, `time` and `error`) need `core.bo` and define plain lowercase ops
 directly: for example, `include/list.bo` defines `map`. `include/std.bo` loads

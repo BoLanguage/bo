@@ -26,3 +26,6 @@
 (evens) ((1 2 3 4 5 6 7 8) evens puzzle.solution =) puzzle.require
 ("Use apply to unwrap each value, then test its remainder after 2 mod.") (puzzle.hints) PUSH
 "((apply 2 mod 0 =) filter) (evens) PUSH guess" (puzzle.reveal) PUSH
+
+; the ops the puzzle provides are locked: TOP shows them, but they cannot be redefined by accident
+(guess hint reveal) (LOCK) foreach

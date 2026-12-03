@@ -26,3 +26,6 @@
 (odd-square-total) ((1 2 3 4 5) odd-square-total puzzle.solution =) puzzle.require
 ("Filter odd values first, map each to a squared unit, then foldl from 0 with (apply +).") (puzzle.hints) PUSH
 "((apply 2 mod 1 =) filter (apply dup * unit) map 0 (apply +) foldl) (odd-square-total) PUSH guess" (puzzle.reveal) PUSH
+
+; the ops the puzzle provides are locked: TOP shows them, but they cannot be redefined by accident
+(guess hint reveal) (LOCK) foreach

@@ -40,8 +40,9 @@ export function createSession(onOutput) {
             for (const [path, text] of Object.entries(files)) bo.writeFile(path, text);
             return { version: bo.version };
         },
-        async eval(code) {
-            return need().eval(code);
+        /** `options` may give `file` (see eval in wasm/bo.mjs). */
+        async eval(code, options = {}) {
+            return need().eval(code, options);
         },
         async setInput(text) {
             input = text;

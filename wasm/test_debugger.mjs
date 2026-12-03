@@ -216,9 +216,9 @@ test("uncaught errors, exit and reading errors end the program", async () => {
 
 test("a breakpoint pauses a debugged program and does nothing in a plain eval", async () => {
     const { bo } = await create();
-    assert.equal(bo.eval("1 @ 2"), true);
+    assert.equal(bo.eval("1 breakpoint 2"), true);
     assert.deepEqual(defaultStack(bo), ["1", "2"]);
-    assert.equal(bo.debug.load("3 @ 4"), true);
+    assert.equal(bo.debug.load("3 breakpoint 4"), true);
     assert.equal(bo.debug.run(), "paused");
     assert.equal(bo.state().breakpoint, true);
     assert.deepEqual(defaultStack(bo), ["1", "2", "3"]);
@@ -235,7 +235,7 @@ test("a breakpoint pauses a debugged program and does nothing in a plain eval", 
 
 test("a fast load runs freely to a breakpoint, then steps by ops", async () => {
     const { bo } = await create();
-    assert.equal(bo.debug.load("(1 @ 2 +) apply 7", { fast: true }), true);
+    assert.equal(bo.debug.load("(1 breakpoint 2 +) apply 7", { fast: true }), true);
     assert.equal(bo.debug.step(0, "free"), "paused");
     assert.equal(bo.state().breakpoint, true);
     assert.deepEqual(defaultStack(bo), ["1"]);
@@ -247,7 +247,7 @@ test("a fast load runs freely to a breakpoint, then steps by ops", async () => {
 
 test("after a breakpoint the next item is reported, a literal too, also at the end of a line", async () => {
     const { bo } = await create();
-    assert.equal(bo.debug.load("(1 @ 2 +) apply 7\n3 @\n4 5 +", { fast: true }), true);
+    assert.equal(bo.debug.load("(1 breakpoint 2 +) apply 7\n3 breakpoint\n4 5 +", { fast: true }), true);
     assert.equal(bo.debug.step(0, "free"), "paused");
     assert.deepEqual([bo.state().next.op, bo.state().next.origin, bo.state().next.literal], ["2", "literal", "number"]);
     assert.equal(bo.debug.step(0, "free"), "paused");

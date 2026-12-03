@@ -30,3 +30,6 @@
 (ANSWER) ((ANSWER) TOP puzzle.solution =) puzzle.require
 ("Put a value on ANSWER with VALUE (ANSWER) PUSH.") (puzzle.hints) PUSH
 "42 (ANSWER) PUSH guess" (puzzle.reveal) PUSH
+
+; the ops the puzzle provides are locked: TOP shows them, but they cannot be redefined by accident
+(guess hint reveal) (LOCK) foreach

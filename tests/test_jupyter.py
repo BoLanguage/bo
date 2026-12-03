@@ -71,9 +71,9 @@ class JupyterKernelTests(unittest.TestCase):
         kernel, messages = self.make_kernel()
         kernel.show_stack = False
         with contextlib.redirect_stderr(io.StringIO()):
-            kernel.do_execute("(1 +) (succ) PUSH (@ 5 succ 7) (f) PUSH", False)
+            kernel.do_execute("(1 +) (succ) PUSH (breakpoint 5 succ 7) (f) PUSH", False)
             result = kernel.do_execute("3 f", False)
-            kernel.do_execute("1 @ 2", False)
+            kernel.do_execute("1 breakpoint 2", False)
         self.assertEqual(result["status"], "ok")
         self.assertEqual(messages, [
             ("stream", {"name": "stdout", "text": "breakpoint in f\n  stack: 3\n  next: 5\n"}),
@@ -86,7 +86,7 @@ class JupyterKernelTests(unittest.TestCase):
         kernel.show_stack = False
         with contextlib.redirect_stderr(io.StringIO()):
             kernel.do_execute('"include/std.bo" require', False)
-            kernel.do_execute("7 0 @if 1 @if 8", False)
+            kernel.do_execute("7 0 ?breakpoint 1 ?breakpoint 8", False)
         self.assertEqual([m[1]["text"] for m in messages if m[0] == "stream"],
                          ["breakpoint\n  stack: 7\n  next: 8\n"])
 
@@ -97,7 +97,7 @@ class JupyterKernelTests(unittest.TestCase):
         quiet.send_response = lambda socket, kind, content: messages.append((kind, content))
         quiet.show_stack = False
         with contextlib.redirect_stderr(io.StringIO()):
-            quiet.do_execute("1 @ 2", False)
+            quiet.do_execute("1 breakpoint 2", False)
         self.assertEqual(messages, [])
         self.assertEqual(quiet.machine.data, [1, 2])
 

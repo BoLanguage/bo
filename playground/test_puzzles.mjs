@@ -19,6 +19,7 @@ const orderThreePuzzle = source("07-order-three.bo");
 const orderFourPuzzle = source("08-order-four.bo");
 const submittedProgramPuzzle = source("09-submit-stack-program.bo");
 const shuntingPuzzle = source("10-shunting-yard.bo");
+const shelvesPuzzle = source("11-weigh-the-shelves.bo");
 const puzzleLibrary = source("lib.bo");
 
 const answerInfo = parsePuzzle(answerPuzzle, "01-answer-stack.bo");
@@ -36,7 +37,7 @@ assert.deepEqual(answerInfo, {
     right: ["6 7 * (ANSWER) PUSH guess"],
     wrong: ["41 (ANSWER) PUSH guess"],
 });
-assert.equal(PUZZLE_FILES.length, 10);
+assert.equal(PUZZLE_FILES.length, 11);
 
 // the directives that describe a puzzle for tools: tags, difficulty, solution and sample answers
 const described = parsePuzzle([
@@ -157,6 +158,13 @@ await play(shuntingPuzzle, [
     ["restart shunt shunt depart shunt depart depart shunt shunt depart depart guess", /Solved\./],
     ["shunt", /No wagon is left on the arrival track\./],
 ]);
+// weigh is checked on test shelves, must leave the default stack alone, and may use lowercase ops only
+await play(shelvesPuzzle, [
+    ["(dup SNAPSHOT sum swap dup CLEAR PUSH) (weigh) PUSH guess", /weigh uses an uppercase primitive/],
+    ["((snapshot sum) swap @) (weigh) PUSH guess", /^Not solved yet\.$/],
+    ["((depth (+) swap 1 - times) swap @) (weigh) PUSH 9 (shelf.a) weigh (shelf.a) TOP emit snapshot emit", /^6\(9\)$/],
+    ["restart (shelf.a) SNAPSHOT emit guess", /^\(3 1 2\)Solved\.$/],
+]);
 
 // hints are ordered levels, repeating the last one; reveal gives up and is reported by a later guess
 const hintedPuzzle = `
@@ -191,12 +199,14 @@ await play(hintedPuzzle, [
     ["(puzzle.hint-used) DEPTH emit", /^2$/],
 ]);
 
-// every puzzle declares as many hints as it defines, and a solution to reveal
+// every puzzle declares as many hints as it defines, and a solution to reveal; the ops it provides
+// are locked (so the stacks panel tells them from the stacks the player works on)
 for (const file of PUZZLE_FILES) {
     const text = source(file);
     await play(text, [
         ["(puzzle.hints) TOP len emit", new RegExp(`^${parsePuzzle(text, file).hints}$`)],
         ["(puzzle.reveal) EXISTS emit", /^1$/],
+        ["((guess) (hint) (reveal) (restart)) 0 (apply dup EXISTS (LOCKED) (drop 1) branch +) foldl emit", /^4$/],
     ]);
 }
 

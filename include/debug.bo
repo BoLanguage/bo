@@ -96,9 +96,9 @@ PUSH
     (where)
 PUSH
 
-;@if ( c -- ) pause here, as @ does, if c is true (positive)
-    (() (@) () ifte)
-    (@if)
+;?breakpoint ( c -- ) pause here, as breakpoint does, if c is true (positive)
+    (() (breakpoint) () ifte)
+    (?breakpoint)
 PUSH
 
 ;__onerror: the handler of break-on-error: say what failed, pause, then report the error as usual (E -- )
@@ -112,7 +112,7 @@ PUSH
     name 
     emits nl 
     drop
-    @ rethrow
+    breakpoint rethrow
     )
     (__onerror)
 PUSH

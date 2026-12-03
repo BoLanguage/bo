@@ -2,12 +2,13 @@
 
 Bo starts with kernel primitives only; the command-line programs then load
 `include/core.bo` (skip it with `--bare`). It installs
-the default-stack wrapper of every selected-stack primitive: lowercase for
-spelled names such as `unit` and `drop`, and a symbol alone where one exists,
-such as `+` for `ADD` and `=` for `EQUAL` (a symbol has no uppercase form, so it
-cannot be confused with the primitive and no spelled twin like `add` is
-defined). Every wrapper is an ordinary, unlocked definition such as
-`(() ADD) (+) PUSH`. Focused library
+the default-stack wrapper of every selected-stack primitive, named by its
+lowercase spelling (`unit` for `UNIT`, `add` for `ADD`); a primitive with a
+natural symbol also gets the symbol, such as `+` for `ADD` and `=` for `EQUAL`.
+Every wrapper is an ordinary, unlocked definition made directly from its
+primitive, such as `(() ADD) (add) PUSH` and `(() ADD) (+) PUSH`, so the two
+names are independent: redefining one leaves the other alone. The library's
+own code uses the symbols. Focused library
 modules (`stack`, `logic`, `control`, `math`, `list`, `value`, `dict`, `stream`,
 `io`, `time` and `error`) need `core.bo` and define plain lowercase ops
 directly: for example, `include/list.bo` defines `map`. `include/std.bo` loads
@@ -89,11 +90,13 @@ on the value's size, even though named-stack lookup uses a hash table.
 | `all` | derived | `( T axis-or-() -- b-or-T' )` | test whether every array element is positive, globally or along one axis; an empty slice raises Domain-Error |
 | `any` | derived | `( T axis-or-() -- b-or-T' )` | test whether any array element is positive, globally or along one axis; an empty slice raises Domain-Error |
 | `array` | primitive adapter | `( F Q -- T )` | Validate flat numeric data `F` and shape `Q` and construct array `T`. |
+| `broadcast` | primitive adapter | `( A B U -- C )` | Apply the binary op held by unit `U` to every pair of elements of numbers or arrays `A` and `B`, aligning shapes from the right. The op runs with the pair on top and must leave exactly one number. |
 | `chunk` | primitive adapter | `( T n -- C )` | Split rank-one array `T` into `n` ordered rank-one array chunks. |
 | `circshift` | derived | `( T n axis -- T' )` | the array T rotated by n places along the zero-based axis: the element at index i moves to index i - n (mod the length of the axis), so a positive n rotates toward the start, as rotate does for lists (MATLAB's circshift goes the other way and counts dimensions from 1) |
 | `concat` | primitive adapter | `( C -- T )` | Concatenate an ordered list of rank-one array chunks. |
 | `dot` | primitive adapter | `( A B -- x )` | Return the dot product of rank-one arrays `A` and `B`. |
 | `eye` | derived | `( n -- M )` | the n-by-n identity matrix: 1 on the main diagonal and 0 elsewhere; n must be a non-negative integer |
+| `fetch` | primitive adapter | `( T I -- x )` | Return the element of array `T` at coordinates `I`, a list with one zero-based index per axis (`()` for a scalar array). |
 | `fill` | derived | `( Q x -- T )` | the array of shape Q with every element equal to the number x |
 | `flip` | derived | `( V -- V' )` | the elements of the rank-one array V in reverse order |
 | `fliplr` | derived | `( M -- M' )` | the columns of the rank-two array M in reverse order (left to right) |
@@ -104,9 +107,11 @@ on the value's size, even though named-stack lookup uses a hash table.
 | `ones` | derived | `( Q -- T )` | the array of shape Q with every element 1 |
 | `outer` | primitive adapter | `( A B -- T )` | Return the rank-two outer product of rank-one arrays `A` and `B`. |
 | `rank` | primitive adapter | `( T -- n )` | Return the rank of array `T`. |
+| `reduce` | primitive adapter | `( T axis-or-() U -- x-or-T' )` | Fold array `T` over all axes or along one zero-based axis with the binary op held by unit `U`, from left to right starting at each slice's first element. Each step runs `U` with the accumulator and the next element on top; it must leave exactly one number. An empty slice raises `Domain-Error`. |
 | `reshape` | primitive adapter | `( T Q -- T' )` | Return `T` with shape `Q`; the element count must not change. |
 | `shape` | primitive adapter | `( T -- Q )` | Return the shape list of array `T`. |
 | `showmatrix` | derived | `( T -- )` | write the rank-two array T one row per line, with spaces between the elements; a rank-one array is written as one row |
+| `store` | primitive adapter | `( T I x -- T' )` | Return `T` with `x` at coordinates `I`, a list with one zero-based index per axis (`()` for a scalar array); `T` remains unchanged. |
 | `table` | derived | `( A B U -- T )` | apply the binary op held by unit U to every element of the rank-one array A paired with every element of the rank-one array B, giving the rank-two array T with a row for each element of A |
 | `transpose` | primitive adapter | `( T -- T' )` | Transpose rank-two array `T`. |
 | `zeros` | derived | `( Q -- T )` | the array of shape Q with every element 0 |
@@ -134,6 +139,7 @@ on the value's size, even though named-stack lookup uses a hash table.
 
 | Name | Type | Effect | Description |
 |---|---|---|---|
+| `@` | derived | `( L S -- ... )` | run L at S: evaluate the elements of L with the stack selected by S as the current stack, as (S) APPLY does after pushing L onto S, so numbers and lists land on S unwrapped and ops run there; with () it is apply |
 | `abort` | primitive adapter | `( -- )` | Abandon the current top-level run. |
 | `apply` | primitive adapter | `( L -- ... )` | Execute the elements of list `L` in order with `S` as the current stack: numbers and lists are pushed onto `S`, and `()` inside `L` (in the default-stack wrappers too) selects `S`. When `L` ends, or an error unwinds it, the stack that was current is current again. With `()`, `L` runs on the current stack. |
 | `bi` | derived | `( .. x p q -- .. )` | run p on x, then q on another copy of x |
@@ -142,7 +148,6 @@ on the value's size, even though named-stack lookup uses a hash table.
 | `dip` | derived | `( .. x q -- .. x )` | run q with x set aside, then put x back on top (also after an error in q) |
 | `exit` | primitive adapter | `( C -- )` | Terminate with integer exit status `C` from 0 through 255. |
 | `ifte` | primitive adapter | `( I T E -- ... )` | With `S` as the current stack (as for `APPLY`), execute `I`, then execute `T` if its result is positive or `E` otherwise. |
-| `into` | derived | `( L S -- ... )` | evaluate the elements of L with the stack selected by S as the current stack, as (S) APPLY does after pushing L onto S: numbers and lists land on S unwrapped, ops run there; with () it is apply |
 | `keep` | derived | `( .. x q -- .. x )` | run q on x, then put back a copy of x on top |
 | `lambda` | primitive adapter | `( P -- )` | Run the program `P`; inside it, `rec` runs `P` again (anonymous recursion). |
 | `loop` | primitive adapter | `( C B -- )` | Repeat: execute `C`, and if its result is positive execute `B` and start again. |
@@ -157,11 +162,11 @@ on the value's size, even though named-stack lookup uses a hash table.
 
 | Name | Type | Effect | Description |
 |---|---|---|---|
-| `@` | primitive adapter | `( -- )` | Pause the program here and return to the prompt, which then runs at this point until `STEP`, `NEXT`, `CONTINUE` or `STOP`. It does nothing where the program cannot be paused: in a script or an included file, in a nested run such as `PARALLEL`, and in hosts without a prompt. |
-| `@if` | derived | `( c -- )` | pause here, as @ does, if c is true (positive) |
+| `?breakpoint` | derived | `( c -- )` | pause here, as breakpoint does, if c is true (positive) |
 | `backtrace` | primitive adapter | `( -- L )` | Push the list `L` of the programs being run, innermost first. Each is a list `(NAME PROGRAM INDEX)`: `NAME` is a unit with the op whose call started it (`()` if none did), `PROGRAM` is the list it runs and `INDEX` the number of its elements that have already run. |
 | `break-off-error` | derived | `( -- )` | stop pausing at errors; it only removes the handler that break-on-error installed, and only if it is still the last one |
 | `break-on-error` | derived | `( -- )` | pause where an error that nothing catches happens, with the error on the stack; continue reports it as usual |
+| `breakpoint` | primitive adapter | `( -- )` | Pause the program here and return to the prompt, which then runs at this point until `STEP`, `NEXT`, `CONTINUE` or `STOP`. It does nothing where the program cannot be paused: in a script or an included file, in a nested run such as `PARALLEL`, and in hosts without a prompt. |
 | `continue` | primitive adapter | `( -- )` | Resume the paused program until the next `BREAKPOINT` or its end. Raises `Debug-Error` if no program is paused. |
 | `next` | primitive adapter | `( -- )` | Resume the paused program and pause again before the next op at the same depth or shallower, running the definitions it calls without pausing. Raises `Debug-Error` if no program is paused. |
 | `step` | primitive adapter | `( -- )` | Resume the paused program and pause again before the next op it calls, also inside the definitions it calls. Raises `Debug-Error` if no program is paused. |
@@ -276,20 +281,27 @@ on the value's size, even though named-stack lookup uses a hash table.
 | `>>` | derived | `( a n -- b )` | a floor-divided by 2 to the n |
 | `^` | primitive adapter | `( A B -- C )` | Raise `A` to the power `B`. |
 | `abs` | derived | `( a -- b )` | the absolute value of a |
+| `add` | primitive adapter | `( A B -- C )` | Add `A` and `B`. |
 | `ceil` | derived | `( x -- n )` | the smallest integer not below x |
+| `div` | primitive adapter | `( A B -- C )` | Divide `A` by `B` using true division. |
 | `e` | derived | `( -- x )` | the constant e |
 | `floor` | derived | `( x -- n )` | the largest integer not above x (exact, through ratio) |
 | `gcd` | derived | `( a b -- g )` | the greatest common divisor (Euclid) |
+| `idiv` | primitive adapter | `( A B -- C )` | Floor-divide `A` by `B`. |
 | `max` | derived | `( a b -- c )` | the larger of a and b |
 | `min` | derived | `( a b -- c )` | the smaller of a and b |
 | `mod` | derived | `( a b -- r )` | a - b * (a // b): the remainder takes the sign of b |
+| `mul` | primitive adapter | `( A B -- C )` | Multiply `A` and `B`. |
 | `neg` | derived | `( a -- b )` | the opposite of a |
 | `pi` | derived | `( -- x )` | the constant pi |
+| `pow` | primitive adapter | `( A B -- C )` | Raise `A` to the power `B`. |
+| `range` | primitive adapter | `( START STEP END -- L )` | Generate an inclusive numeric range from `START` to `END` using `STEP`. |
 | `ratio` | primitive adapter | `( X -- N DEN )` | Return the exact numerator and denominator of number `X`. |
 | `rem` | derived | `( a b -- r )` | the remainder with the sign of the dividend a |
 | `round` | derived | `( x -- n )` | the nearest integer to x, halves away from zero |
 | `sign` | derived | `( a -- -1\|0\|1 )` | the sign of a |
 | `sqrt` | derived | `( x -- y )` | the square root of x; a negative x raises Domain-Error |
+| `sub` | primitive adapter | `( A B -- C )` | Subtract `B` from `A`. |
 | `trunc` | derived | `( x -- n )` | x rounded toward zero |
 | `umax` | derived | `( a b -- c )` | the larger of \|a\| and \|b\| |
 | `umin` | derived | `( a b -- c )` | the smaller of \|a\| and \|b\| |
@@ -378,6 +390,7 @@ on the value's size, even though named-stack lookup uses a hash table.
 | Name | Type | Effect | Description |
 |---|---|---|---|
 | `=` | primitive adapter | `( A B -- 1\|0 )` | Compare values structurally. |
+| `equal` | primitive adapter | `( A B -- 1\|0 )` | Compare values structurally. |
 | `isinteger` | derived | `( X -- 1\|0 )` | whether X equals its floor |
 | `islist` | derived | `( X -- 1\|0 )` | whether X is a list, including a unit or the empty list |
 | `isnumber` | derived | `( X -- 1\|0 )` | whether X is a number |

@@ -271,6 +271,16 @@ export function visibleStacks(stacks, hiddenNames = [], hiddenPrefixes = []) {
 }
 
 /**
+ * The order of the panel: the default stack first, then the unlocked stacks, then the locked ones, which the player
+ * does not change (a puzzle's ops, say); each group keeps the order it comes in, which is by name.
+ */
+export function panelOrder(stacks) {
+    const [main, ...others] = stacks;
+    if (!main) return [];
+    return [main, ...others.filter((s) => !s.locked), ...others.filter((s) => s.locked)];
+}
+
+/**
  * What a stack that was not listed before the last action held then: nothing (it shows "+n", and its items as new),
  * or for a library op the program has just redefined, the library's own definitions (`baseDepth` of them, at the
  * bottom of the stack).
@@ -288,7 +298,7 @@ function unlisted(stack) {
  */
 export function stacksPanel(machine, previous, tools, hiddenNames, hiddenPrefixes, cache = null) {
     if (!machine) return null;
-    const stacks = visibleStacks(machine.stacks, hiddenNames, hiddenPrefixes);
+    const stacks = panelOrder(visibleStacks(machine.stacks, hiddenNames, hiddenPrefixes));
     const before = new Map(visibleStacks(previous?.stacks ?? [], hiddenNames, hiddenPrefixes).map((s) => [s.name, s]));
     const hidden = machine.stacks.length - stacks.length;
     const views = cache?.views ?? new Map();

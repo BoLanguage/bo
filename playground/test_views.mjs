@@ -1,7 +1,7 @@
 // Tests for the pure helpers of views.mjs (no DOM needed).
 // Usage: node playground/test_views.mjs
 import assert from "node:assert/strict";
-import { hintSummary, htmlDocument, inlineCodeParts, promptPlaceholder, splitItems, textHint, visibleStacks } from "./views.mjs";
+import { hintSummary, htmlDocument, inlineCodeParts, panelOrder, promptPlaceholder, splitItems, textHint, visibleStacks } from "./views.mjs";
 
 const tests = [];
 const test = (name, fn) => tests.push([name, fn]);
@@ -77,6 +77,13 @@ test("inlineCodeParts marks paired backticks as code without parsing other marku
     assert.deepEqual(inlineCodeParts("Use <b>text</b> and `unfinished"), [
         { text: "Use <b>text</b> and `unfinished", code: false },
     ]);
+});
+
+test("panelOrder puts the default stack first, then the unlocked stacks, then the locked ones, each by name", () => {
+    const stacks = [{ name: "" }, { name: "guess", locked: true }, { name: "hint", locked: true }, { name: "shelf.a" },
+        { name: "weigh" }];
+    assert.deepEqual(panelOrder(stacks).map((stack) => stack.name), ["", "shelf.a", "weigh", "guess", "hint"]);
+    assert.deepEqual(panelOrder([]), []);
 });
 
 test("visibleStacks hides named stacks but keeps the default stack", () => {

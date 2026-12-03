@@ -86,14 +86,18 @@ export async function createBo({ onOutput = () => {}, autoload = "include/std.bo
     const STATES = ["idle", "ready", "paused", "done", "error", "exit"];
     // "ops": every op call; "lines": the first op of each top-level line;
     // "user": lines plus calls of user-defined ops (library ops and primitives run through).
-    // "free": nothing counts, so a program only pauses at a BREAKPOINT (`@`).
+    // "free": nothing counts, so a program only pauses at a BREAKPOINT (`breakpoint`).
     // "over": like "ops", but the calls they make run without stopping.
     const MODES = { ops: 0, lines: 1, user: 2, free: 3, over: 6 };
 
     return {
         version: Module.ccall("bo_version", "string", [], []),
-        /** Runs top-level code; false if an uncaught error was reported. */
-        eval: (code) => !!call("bo_eval", ["string"], [code]),
+        /** Runs top-level code; false if an uncaught error was reported. With `{file: name}` the code
+         *  runs as that source file (which need not exist), as `include` would: its private ops
+         *  (`__name`) are its own, so they are hidden from the state and the prompt. */
+        eval: (code, { file = null } = {}) => file
+            ? !!call("bo_eval_file", ["string", "string"], [code, file])
+            : !!call("bo_eval", ["string"], [code]),
         /** Includes a file from the virtual file system; false on error. */
         include: (path) => !!call("bo_include", ["string"], [path]),
         /** Status requested by `exit` during the last call, or null. A program that exits stops the
@@ -112,7 +116,7 @@ export async function createBo({ onOutput = () => {}, autoload = "include/std.bo
          * run and pauses before the next (`step(0)` only reaches the first op). Nested runs such
          * as INCLUDE and PARALLEL count as one op. Returns the status:
          * "idle" | "ready" | "paused" | "done" | "error" | "exit". `step(n, mode)` counts steps
-         * as ops, lines or user ops (see MODES). A program also pauses at a BREAKPOINT (`@`):
+         * as ops, lines or user ops (see MODES). A program also pauses at a BREAKPOINT (`breakpoint`):
          * `state().breakpoint` then tells it from a step. `load(code, {fast: true})` keeps the
          * optimized operations until the program is stepped, so that `step(0, "free")` runs it at
          * full speed up to a breakpoint, as the prompt of the native runtime does; with

@@ -52,6 +52,14 @@ test("the editor's program is a source file: its private ops are hidden and its 
     assert.match(state().output.at(-1).text, /Existence-Error \(EXECUTE\) \(\(__sq\)\)/);
 });
 
+test("setup code, such as a puzzle's, is a source file too: its private ops are hidden", async () => {
+    const { actions, state } = await create();
+    await actions.setup("(dup *) (__sq) PUSH\n(__sq 1 +) (sq1) PUSH");
+    assert.deepEqual(state().machine.stacks.map((s) => s.name), ["", "sq1"]);
+    await actions.evaluate("3 sq1");
+    assert.deepEqual(top(state), ["10"]);
+});
+
 test("step on an idle machine loads the program paused before its first op", async () => {
     const { actions, state } = await create();
     await actions.step("1 2 +");
@@ -170,7 +178,7 @@ test("the prompt evaluates on the current machine, also while a program is pause
 
 test("Run stops at a breakpoint, then goes on from there", async () => {
     const { actions, state } = await create();
-    await actions.run("1 @ 2");
+    await actions.run("1 breakpoint 2");
     assert.equal(state().status, "paused");
     assert.equal(state().machine.breakpoint, true);
     assert.deepEqual(top(state), ["1"]);
@@ -182,7 +190,7 @@ test("Run stops at a breakpoint, then goes on from there", async () => {
 
 test("a fast run also stops at a breakpoint, and Step goes on one op at a time", async () => {
     const { actions, state } = await create();
-    await actions.runFast("1 @ 2 3 +");
+    await actions.runFast("1 breakpoint 2 3 +");
     assert.equal(state().status, "paused");
     assert.equal(state().fast, null);
     assert.deepEqual(top(state), ["1"]);
@@ -196,7 +204,7 @@ test("a fast run also stops at a breakpoint, and Step goes on one op at a time",
 
 test("a breakpoint at the prompt pauses the line; what follows runs there, and the commands resume it", async () => {
     const { actions, state } = await create();
-    await actions.evaluate("1 @ 2");
+    await actions.evaluate("1 breakpoint 2");
     assert.equal(state().status, "paused");
     assert.equal(state().pausedAtPrompt, true);
     assert.equal(state().source, "prompt");
@@ -208,10 +216,10 @@ test("a breakpoint at the prompt pauses the line; what follows runs there, and t
     assert.equal(state().status, "idle", "the line is over: the status is what it was before");
     assert.equal(state().pausedAtPrompt, false);
     assert.deepEqual(top(state), ["11", "2"]);
-    await actions.evaluate("3 @ 4");
+    await actions.evaluate("3 breakpoint 4");
     await actions.evaluate("continue");
     assert.deepEqual(top(state), ["11", "2", "3", "4"]);
-    await actions.evaluate("5 @ 6");
+    await actions.evaluate("5 breakpoint 6");
     await actions.evaluate("stop");
     assert.equal(state().status, "idle");
     assert.deepEqual(top(state), ["11", "2", "3", "4", "5"]);

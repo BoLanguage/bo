@@ -27,3 +27,6 @@
 3 1 2
 ("rot moves the third value from the top to the top.") (puzzle.hints) PUSH
 "rot guess" (puzzle.reveal) PUSH
+
+; the ops the puzzle provides are locked: TOP shows them, but they cannot be redefined by accident
+(guess hint reveal) (LOCK) foreach

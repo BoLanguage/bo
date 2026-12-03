@@ -4,7 +4,7 @@
 
 1. [Tutorial](tutorial.md): a short, executable introduction to stacks,
    quotations and named stacks.
-2. [Language](language.md): values, syntax, evaluation, and errors; [errors](errors.md) lists the error kinds.
+2. [Language](language.md): values, syntax, evaluation, and errors; [errors](errors.md) lists the error kinds, and [evaluation](evaluation.md) covers the current stack and `@`.
 3. [Primitives](primitives.md): kernel primitives and their stack effects.
 4. [Library](library.md): default-stack adapters and library ops from `include/`.
 5. [Examples](examples.md): sample programs.

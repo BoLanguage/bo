@@ -1,6 +1,6 @@
 # Debugging
 
-Bo has a small debugger built from a few ops. A `@` in a program pauses it; the prompt then
+Bo has a small debugger built from a few ops. A `breakpoint` in a program pauses it; the prompt then
 runs *at that point*, on the program's own stacks, until you step, continue or stop. There is also a
 non-pausing probe, `watch`, for scripts and notebooks. This page covers the native `bo` prompt; the
 [playground](../playground/README.md) works the same way at its prompt (see [below](#the-playground)).
@@ -8,31 +8,31 @@ non-pausing probe, `watch`, for scripts and notebooks. This page covers the nati
 ## A first session
 
 ```
-| (1 @ +) (succ_debug) PUSH
+| (1 breakpoint +) (succ_debug) PUSH
 | 2 succ_debug
 paused in succ_debug
   stack: 2 1
   step: +
-@ ps
+% ps
   1: 2
   0: 1
-@ 10 +
-@ step
+% 10 +
+% step
 | ps
   0: 13
 ```
 
-`@` is the default-stack adapter of the primitive `BREAKPOINT`. When it runs, the line stops, the
+`breakpoint` is the default-stack adapter of the primitive `BREAKPOINT`. When it runs, the line stops, the
 prompt says where (`paused in` the user op that is running, if any), shows the stack and what a
-`step` would do next, and changes from `| ` to `@ `. Everything you type there runs at the pause point, so `ps`,
+`step` would do next, and changes from `| ` to `% `. Everything you type there runs at the pause point, so `ps`,
 `where`, `watch` and any change to the stacks work; `10 +` above changed the stack of the paused
 program. `step` resumed it, the pending `+` ran, the program ended and the normal prompt came back.
 
 The prompt pauses programs when its input is a terminal, or with the `--debug` option (which is how
 a script feeding `bo` through a pipe can be tested). A breakpoint does nothing anywhere else: in a
 script (`bo file.bo`, `-e`) run without `--debug`, in an included file, inside `PARALLEL` or a
-callback op that the runtime calls (a nested run), and in the Python runtime. A forgotten `@`
-never hangs a program. In a Jupyter notebook `@` shows where the cell is and goes on; see
+callback op that the runtime calls (a nested run), and in the Python runtime. A forgotten `breakpoint`
+never hangs a program. In a Jupyter notebook `breakpoint` shows where the cell is and goes on; see
 [the notebook guide](notebook.md#debugging-in-a-notebook).
 
 ## Debugging a file
@@ -42,13 +42,13 @@ $ bo --debug program.bo
 paused
   stack: (empty)
   step: (105 110 99 108 117 100 101 47 115 116 100 46 98 111)
-@ step
+% step
 ...
-@ continue
+% continue
 ```
 
 With a file (or `-e CODE`), `--debug` runs the program under the debugger and stops before its first
-item, with the `@ ` prompt: `step` and `next` go on from there, and `continue` runs to the next `@`
+item, with the `% ` prompt: `step` and `next` go on from there, and `continue` runs to the next `breakpoint`
 or to the end. (A string shows as the list of its character codes, as everywhere in Bo.) With
 several programs on the command line, only the first one stops at its start; the others run
 until a breakpoint. The program is loaded exactly as `bo program.bo` loads it: private `__`
@@ -66,21 +66,21 @@ own top-level code and in the ops it defines pause.
 
 | Op | Primitive | What it does |
 |---|---|---|
-| `@` | `BREAKPOINT` | pause here (when the program can be paused) |
+| `breakpoint` | `BREAKPOINT` | pause here (when the program can be paused) |
 | `step` | `STEP` | resume; pause before the next op, also inside the definitions it calls |
 | `next` | `NEXT` | resume; pause before the next op at the same depth or shallower |
-| `continue` | `CONTINUE` | resume until the next `@` or the end |
+| `continue` | `CONTINUE` | resume until the next `breakpoint` or the end |
 | `stop` | `STOP` | drop the paused program, keeping the stacks |
 | `backtrace` | `BACKTRACE` | the programs being run, as a list |
 | `where` | | print `backtrace` readably |
 | `watch` | | print a label and the top items without stopping |
 | `trace`, `untrace` | | write a line on entry to and exit from an op (see below) |
-| `@if` | | `@` when the value on top of the stack is true |
+| `?breakpoint` | | `breakpoint` when the value on top of the stack is true |
 | `break-on-error` | | pause where an error that nothing catches happens |
 | `break-off-error` | | undo `break-on-error` |
 
 `step`, `next`, `continue` and `stop` raise `Debug-Error` when nothing is paused (they only make
-sense at the `@ ` prompt). They only record what to do; the prompt carries it out when the line
+sense at the `% ` prompt). They only record what to do; the prompt carries it out when the line
 ends, so `step` can be followed by other ops on the same line.
 
 ### `step` and `next`
@@ -93,7 +93,7 @@ when the current one ends). Neither stops inside the library or on a kernel prim
 
 ```bo
 (1 +) (succ) PUSH
-(@ succ succ) (twice) PUSH
+(breakpoint succ succ) (twice) PUSH
 0 twice
 ; paused in twice, step: succ
 ;   step -> paused in succ, step: 1      (inside the first succ)
@@ -103,8 +103,8 @@ when the current one ends). Neither stops inside the library or on a kernel prim
 ### `where`
 
 ```
-@ where
-succ_debug: (1 @) | (+)
+% where
+succ_debug: (1 breakpoint) | (+)
 outer: (0 succ_debug) | (5)
 ```
 
@@ -161,10 +161,10 @@ the wrapper's own ops as well.
 
 ## Conditional breakpoints
 
-`@if` takes a truth value (positive is true) and pauses only then:
+`?breakpoint` takes a truth value (positive is true) and pauses only then:
 
 ```bo
-(dup 100 > @if 2 *) (double_big) PUSH      ; pauses only for values above 100
+(dup 100 > ?breakpoint 2 *) (double_big) PUSH      ; pauses only for values above 100
 ```
 
 ## Stopping when an error happens
@@ -180,7 +180,7 @@ error: Domain-Error DIV
 paused
   stack: 7 1 0 ((Domain-Error) (DIV) (1 0) (115 116 100 105 110) 1)
   step: rethrow
-@ continue
+% continue
 Uncaught Exception -- stdin:1 Domain-Error (DIV) (1 0)
 | break-off-error
 ```
@@ -193,7 +193,7 @@ pause, it only prints the line and reports the error.
 ## Details
 
 - **What a prompt line can do at a pause.** Anything: it is a nested run at the pause point. It
-  cannot pause itself (`@` does nothing there), and an error in it is reported and ends only that
+  cannot pause itself (`breakpoint` does nothing there), and an error in it is reported and ends only that
   line; it is not caught by a `catch` of the paused program.
 - **Speed and specialization.** A line runs under the step driver, which costs nothing measurable
   while no breakpoint is reached. `step` and `next` turn specialized operations off, so that every
@@ -210,15 +210,15 @@ pause, it only prints the line and reports the error.
 ## The playground
 
 The playground's prompt is a debugger in the same way. A line typed there runs under the same
-driver, and when it reaches `@` the prompt turns yellow and says what comes next
+driver, and when it reaches `breakpoint` the prompt turns yellow and says what comes next
 ("Paused before + · Type step, next, continue or stop, or any Bo to run here"), the header says
 "paused at a breakpoint", and the stacks, the Next panel and the editor's Step, Run and Abort buttons
 describe the paused program. `step`, `next`, `continue` and `stop` typed at the prompt act like the
-buttons. A program in the editor pauses at `@` too: after Run (fast run included, which otherwise
+buttons. A program in the editor pauses at `breakpoint` too: after Run (fast run included, which otherwise
 cannot be paused) the line of the breakpoint is marked, and Step and Run go on from there.
 
 The editor's buttons map onto the ops like this: Step is `step`, Run is `continue` (it stops at
-the next `@`), Abort is `stop`, and `next` is the step size "op, over calls". The step size is
+the next `breakpoint`), Abort is `stop`, and `next` is the step size "op, over calls". The step size is
 how big one Step is: "op" stops before every op, even inside `+`; "op, over calls" runs what
 an op calls without stopping in it; "line" and "line + user ops" go by lines. The editor's Step
 does not stop at numbers and lists, as the prompt's `step` does; the Next panel does show a number

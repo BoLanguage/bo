@@ -27,3 +27,6 @@
 (twicer) (21 twicer puzzle.solution =) puzzle.require
 ("Define twicer with (2 *) (twicer) PUSH.") (puzzle.hints) PUSH
 "(2 *) (twicer) PUSH guess" (puzzle.reveal) PUSH
+
+; the ops the puzzle provides are locked: TOP shows them, but they cannot be redefined by accident
+(guess hint reveal) (LOCK) foreach

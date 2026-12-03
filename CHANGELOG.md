@@ -6,11 +6,39 @@ a patch bump only fixes or optimizes. The current version lives in the
 `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read 
 for their banner and `--version`.
 
-## Unreleased
+## 0.5.0 (2026-12-03)
 
-- Renamed `on` to `into` in `include/control.bo`: `on` was ambiguous (on/off). `into`
-  evaluates the elements of L with the stack selected by S as the current stack, so numbers
-  and lists land on S unwrapped and ops run there; with () and (ROOT) it is apply.
+- Replaced `on` in `include/control.bo` with `@` ( L S -- ... ), "run L at S": it evaluates the
+  elements of L with the stack selected by S as the current stack, so numbers and lists land on S
+  and ops run there; with `()` it is `apply`. It is now `L (S) PUSH (S) APPLY` without special
+  cases, so `(ROOT)` reaches the root stack from inside another context (before, it ran L on the
+  context's stack) and S may be the current stack itself (before, `Type-Error`).
+- The breakpoint wrapper is now `breakpoint` (it was `@`), and `@if` is now `?breakpoint`, as `?dup`.
+- Every primitive's default-stack wrapper now has its lowercase spelling, and primitives with a
+  natural symbol keep the symbol too: `add`, `sub`, `mul`, `div`, `idiv`, `pow`, `equal`, `range`,
+  `broadcast`, `reduce`, `fetch` and `store` join `+`, `-`, `*`, `/`, `//`, `^`, `=`, `::`, `.`,
+  `..`, `->` and `<-`. Both are defined directly from the primitive (`(() ADD) (add) PUSH`), and the
+  C runtime specializes `add`, `sub`, `mul`, `div`, `idiv` and `equal` as it does their symbols.
+- New `doc/evaluation.md`: the current stack, which primitives change it, `@`, loading a file at a
+  stack, errors, and idioms (updating a value in place, library ops on a named stack, isolating a
+  computation, collecting results, data files, updating a family of stacks). `doc/language.md`
+  links to it from a shorter "The current stack" section.
+- The native prompt shows `% ` instead of `@ ` while a program is paused, since `@` is now an op.
+- New practice puzzle, `examples/puzzles/11-weigh-the-shelves.bo`: define `weigh` ( S -- ), which
+  replaces the parcels on a shelf with their total weight, using lowercase ops only, so that it must
+  do its work at the shelf with `@` (where `depth` sees the shelf alone). `guess` checks it on test
+  shelves of its own, checks that the default stack is left alone, and says when a definition was
+  refused for using an uppercase primitive.
+- Playground: a puzzle is loaded as the editor's program file (`editor.bo`), as an example is, so the
+  private ops it defines (`__name`) are hidden from the stacks panel and the prompt; they were shown,
+  since the puzzle ran as a prompt line. `wasm/bo.mjs` `eval(code, {file: name})` runs code as a
+  source file (new export `bo_eval_file`), and the store's `setup` uses it.
+- Every practice puzzle locks the ops it provides at the end of its file: `guess`, `hint` and
+  `reveal`, plus `restart` (09, 10, 11) and `yard`, `shunt` and `depart` (10). The stacks panel then
+  shows them as locked, apart from the stacks the player works on, and a definition pushed on one
+  by accident raises `Permission-Error`. The hidden `puzzle.` stacks stay unlocked.
+- Playground: the stacks panel shows the unlocked stacks before the locked ones (both by name, after
+  the default stack), so the stacks the player works on come first and a puzzle's locked ops last.
 - New practice puzzle, `examples/puzzles/10-shunting-yard.bo`: sort a train's wagons through a
   dead-end railway siding, a stack, with `shunt` and `depart`. The yard is drawn as HTML in the
   playground and as text elsewhere; its tracks are locked stacks that only those ops change.

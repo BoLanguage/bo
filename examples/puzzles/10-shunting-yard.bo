@@ -112,7 +112,7 @@ PUSH
 ;restart ( -- ) bring the train back to the arrival track, with the siding and departure track empty
     (
     ((arrival) (siding) (departure)) (apply dup UNLOCK CLEAR) foreach
-    puzzle.train (arrival) into
+    puzzle.train (arrival) @
     ((arrival) (siding) (departure)) (apply LOCK) foreach
     yard
     )
@@ -127,3 +127,6 @@ PUSH
 "shunt shunt depart shunt depart depart shunt shunt depart depart guess" (puzzle.reveal) PUSH
 
 restart
+
+; the ops the puzzle provides are locked: TOP shows them, but they cannot be redefined by accident
+(guess hint reveal restart yard shunt depart) (LOCK) foreach

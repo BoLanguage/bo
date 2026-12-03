@@ -115,7 +115,7 @@ if Kernel is not None:
         breakpoints = Bool(
             True,
             config=True,
-            help="Show the stack and the next item where a cell reaches @ (the cell then goes on).",
+            help="Show the stack and the next item where a cell reaches a breakpoint (the cell then goes on).",
         )
 
         def __init__(self, **kwargs):

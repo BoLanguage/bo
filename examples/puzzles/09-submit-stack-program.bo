@@ -62,3 +62,6 @@ puzzle.require
 restart
 ("Use nip to remove the duplicate, rot to expose the list, apply to expand it, then 4 roll.") (puzzle.hints) PUSH
 "(nip rot apply 4 roll) (solution) PUSH guess" (puzzle.reveal) PUSH
+
+; the ops the puzzle provides are locked: TOP shows them, but they cannot be redefined by accident
+(guess hint reveal restart) (LOCK) foreach

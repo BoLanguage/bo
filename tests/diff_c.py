@@ -255,14 +255,16 @@ OP_CASES = [
     '(2 (dup 0 >) (1 -) loop) (go) PUSH go 3 go (go) EXISTS',
     '(0 (dup 3 <) (1 +) loop) (zz-a) PUSH zz-a (0 (dup 5 <) (1 +) ((dup 3 <) (2 +) loop)) (loop) PUSH zz-a (loop) POP',
     # debugging: no pause outside a prompt, errors for the resume commands, backtrace and where
-    '1 @ 2 3 + (7) () BREAKPOINT',
+    '1 breakpoint 2 3 + (7) () BREAKPOINT',
     '(step) () catch (next) () catch (continue) () catch (stop) () catch (() STEP) () catch',
     '"a" 2 watch 7 8 9 "after" 2 watch "none" 0 watch "all" 10 watch ("x" (a) watch) () catch drop stdout',
     '(1 backtrace 2) (inner) PUSH (inner 3) (outer) PUSH outer',
     '(0 backtrace) (inner) PUSH (inner 3) (outer) PUSH (outer 4 5) (top) PUSH top',
     '(1 where 2) (f) PUSH (f 3) (g) PUSH g',
     '(1 where) (f) PUSH f',
-    '1 @if 0 @if (7) () @if 2',
+    '1 ?breakpoint 0 ?breakpoint (7) () ?breakpoint 2',
+    # @ runs a list at a stack: from a context, (ROOT) is the root stack, and the current stack works too
+    '9 (1 2 3) (A) @ ((4) (ROOT) @) (B) @ ((5) (B) @) (B) @ (1 2 +) () @ (A) SNAPSHOT (B) SNAPSHOT',
     'break-on-error 7 (1 0 /) apply 9',
     'break-on-error break-on-error (EXCEPTION) DEPTH break-off-error (EXCEPTION) DEPTH break-off-error',
     '(drop 1) (EXCEPTION) PUSH break-on-error (EXCEPTION) DEPTH break-off-error (EXCEPTION) DEPTH',

@@ -26,3 +26,6 @@
 (squares) ((1 2 3 4) squares puzzle.solution =) puzzle.require
 ("A map callback can unwrap its input with apply and return its result with unit.") (puzzle.hints) PUSH
 "((apply dup * unit) map) (squares) PUSH guess" (puzzle.reveal) PUSH
+
+; the ops the puzzle provides are locked: TOP shows them, but they cannot be redefined by accident
+(guess hint reveal) (LOCK) foreach

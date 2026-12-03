@@ -223,6 +223,25 @@ class StackSelectors(unittest.TestCase):
         )
         self.assertEqual(machine.data, [100, 5, [49], 3, 1, 0])
 
+    def test_at_runs_a_list_with_a_stack_as_the_current_stack(self):
+        machine = self.run_both(
+            "4 () PUSH 4 (ROOT) PUSH (4 () PUSH) (ROOT) @ (4 (ROOT) PUSH) (X) @ "
+            "(4 () PUSH) (X) @ ((5) (ROOT) @) (X) @ ((6) (X) @) (X) @ (X) SNAPSHOT"
+        )
+        self.assertEqual(machine.data, [4, 4, 4, 4, 5, [4, 6]],
+                         "(ROOT) reaches the root stack from a context, and the current stack works too")
+
+    def test_a_file_loaded_in_a_context_leaves_its_values_on_that_stack(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "values.bo"
+            path.write_text("1 2 (3) () PUSH\n", encoding="utf-8")
+            machine = self.run_both(
+                f'"{path}" include ("{path}" include) (X) @ "{path}" (Y) PUSH (Y) INCLUDE '
+                f'("{path}" include) (X) @ (X) SNAPSHOT (Y) SNAPSHOT'
+            )
+        self.assertEqual(machine.data, [1, 2, [3], [1, 2, [3]] * 2, [1, 2, [3]]],
+                         "values left on the current stack are not taken out by a reload")
+
     def test_an_error_gives_back_the_stack_current_where_it_is_caught(self):
         machine = self.run_both(
             "((1 0 /) (drop 42) catch) (X) PUSH (X) APPLY (X) SNAPSHOT (X) CLEAR "

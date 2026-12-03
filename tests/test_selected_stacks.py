@@ -20,9 +20,11 @@ WRAPPERS = {
     "type": "TYPE", "ratio": "RATIO", "apply": "APPLY", "ifte": "IFTE", "loop": "LOOP",
     "parallel": "PARALLEL",
     "+": "ADD", "-": "SUB", "*": "MUL", "/": "DIV", "//": "IDIV",
-    "::": "RANGE",
+    "add": "ADD", "sub": "SUB", "mul": "MUL", "div": "DIV", "idiv": "IDIV",
+    "::": "RANGE", "range": "RANGE",
     ".": "BROADCAST", "..": "REDUCE", "->": "FETCH", "<-": "STORE",
-    "^": "POW", "=": "EQUAL", "open": "OPEN", "close": "CLOSE",
+    "broadcast": "BROADCAST", "reduce": "REDUCE", "fetch": "FETCH", "store": "STORE",
+    "^": "POW", "=": "EQUAL", "pow": "POW", "equal": "EQUAL", "open": "OPEN", "close": "CLOSE",
     "read": "READ", "write": "WRITE", "catch": "CATCH", "throw": "THROW",
     "call": "CALL", "rethrow": "RETHROW",
     "exit": "EXIT", "abort": "ABORT", "time": "TIME", "unittype": "UNITTYPE", "selector": "SELECTOR",
@@ -31,7 +33,7 @@ WRAPPERS = {
     "chunk": "CHUNK", "concat": "CONCAT",
     "dot": "DOT", "mean": "MEAN",
     "median": "MEDIAN",
-    "@": "BREAKPOINT", "step": "STEP", "next": "NEXT", "continue": "CONTINUE", "stop": "STOP",
+    "breakpoint": "BREAKPOINT", "step": "STEP", "next": "NEXT", "continue": "CONTINUE", "stop": "STOP",
     "backtrace": "BACKTRACE",
     "transpose": "TRANSPOSE", "outer": "OUTER", "matmul": "MATMUL",
 }
@@ -62,15 +64,18 @@ class SelectedStackPrimitives(unittest.TestCase):
             name = doc["name"]
             if name in generate_adapters.NO_DEFAULT_ADAPTERS:
                 continue
-            adapter = generate_adapters.default_adapter_doc(doc)
-            self.assertIn(
-                f";{adapter['name']} ( {adapter['effect']} ) {adapter['description']}",
-                core,
-            )
-            self.assertIn(
-                f"(() {name}) ({adapter['name']}) PUSH",
-                core,
-            )
+            adapters = generate_adapters.default_adapter_docs(doc)
+            self.assertEqual(adapters[0]["name"], generate_adapters.adapter_name(name),
+                             "every wrapper has the lowercase spelling of its primitive")
+            for adapter in adapters:
+                self.assertIn(
+                    f";{adapter['name']} ( {adapter['effect']} ) {adapter['description']}",
+                    core,
+                )
+                self.assertIn(
+                    f"(() {name}) ({adapter['name']}) PUSH",
+                    core,
+                )
 
     def test_kernel_primitives_require_a_selector(self):
         machine = Machine()

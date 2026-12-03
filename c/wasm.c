@@ -34,6 +34,15 @@ EMSCRIPTEN_KEEPALIVE int bo_eval(const char *code) {
     return ok;
 }
 
+/* Runs top-level code as the text of the source file `name` (which need not exist), so that its
+   private ops (`__name`) are private to it, as in a file run by c/bo; returns 0 after an error. */
+EMSCRIPTEN_KEEPALIVE int bo_eval_file(const char *code, const char *name) {
+    bo_exit_status = -1;
+    int ok = execute_file(machine, code, strlen(code), name);
+    fflush(NULL);
+    return ok;
+}
+
 EMSCRIPTEN_KEEPALIVE int bo_include(const char *path) {
     bo_exit_status = -1;
     int ok = include_file(machine, path);

@@ -16,10 +16,9 @@ cross-stack operation.
 Kernel primitives are ops with plain uppercase names made of letters and digits (`ADD`,
 `DROP`, `IFTE`); the section headings below only group them by topic. Their
 default-stack wrappers are installed by `include/core.bo` as ordinary
-definitions: lowercase for spelled names (`drop`, `parallel`), and a symbol alone
-for primitives that have one (`+` for `ADD`, `=` for `EQUAL`, `.` for
-`BROADCAST`). A symbol has no uppercase form, so it cannot be confused with its
-primitive and no spelled twin such as `add` exists.
+definitions named by the lowercase spelling (`drop`, `parallel`, `add`), and
+primitives with a natural symbol also get the symbol (`+` for `ADD`, `=` for
+`EQUAL`, `.` for `BROADCAST`).
 Primitives are locked: they cannot be redefined, and a named stack cannot share
 a primitive's name. The inventory below is generated from
 `include/primitives.json`; wrappers and derived ops are listed in the
@@ -164,7 +163,8 @@ wrappers: for example, `drop` is `(() DROP)`, `+` is `(() ADD)`, and
 from `include/primitives.json` by `tools/generate_adapters.py`, which also
 validates the metadata against the C native registry; `--check` verifies that
 `include/core.bo` is current. Symbols (`+`, `-`, `=`, and so on) are wrappers
-defined directly from the kernel primitives, with no spelled twin. It
+defined directly from the kernel primitives, next to their spelled names (`add`,
+`sub`, `equal`). It
 contains wrappers only; higher-level predicates belong to focused library
 modules. `PUSH`, `POP`, `TOP`, and `EXISTS` have no default-stack wrappers
 because they transfer values between stacks or inspect arbitrary stack keys.

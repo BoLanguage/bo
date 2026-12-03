@@ -34,7 +34,7 @@ static int read_entry(Machine *m, int tty, char **buf, size_t *len, size_t *cap)
     *len = 0;
     for (;;) {
         if (tty) {
-            if (!line_read(*len ? "  " : m->in_pause ? "@ " : "| ", line, sizeof line)) return 0;
+            if (!line_read(*len ? "  " : m->in_pause ? "% " : "| ", line, sizeof line)) return 0;
         } else if (!fgets(line, sizeof line, stdin)) return 0;
         size_t k = strlen(line);
         if (*len + k + 1 > *cap) *buf = realloc(*buf, *cap = (*len + k + 1) * 2);
@@ -49,7 +49,7 @@ static int read_entry(Machine *m, int tty, char **buf, size_t *len, size_t *cap)
 }
 
 /* With `debug` a line runs under the step driver, so that a BREAKPOINT can pause it. The prompt
-   then changes to "@ " and every line runs at the pause point until step, next, continue or
+   then changes to "% " and every line runs at the pause point until step, next, continue or
    stop (or the end of the input) leaves it. */
 static void repl(Machine *m, int debug) {
     int tty = isatty(0);

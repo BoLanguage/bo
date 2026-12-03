@@ -81,7 +81,7 @@ Jupyter continues the input instead of executing it early.
 A notebook cannot pause a program between cells, so the debugging ops behave
 differently here from the native prompt (see [debugging](debugging.md)).
 
-- `@` shows where the cell is and goes on. The cell's output gets the user op
+- `breakpoint` shows where the cell is and goes on. The cell's output gets the user op
   that is running, the stack and the next item:
 
   ```
@@ -90,11 +90,11 @@ differently here from the native prompt (see [debugging](debugging.md)).
     next: +
   ```
 
-  `@if` (from the standard library: start the notebook with
+  `?breakpoint` (from the standard library: start the notebook with
   `"include/std.bo" require`) shows it only when the value on top of the stack is
   true, which makes it a conditional "print the state here". To turn the display
   off, reinstall the kernel with `--no-breakpoints`, or set `BoKernel.breakpoints`
-  to `False`; `@` then does nothing.
+  to `False`; `breakpoint` then does nothing.
 - `watch`, `trace` and `where` work as usual: `watch` and `trace` write to
   standard error, which a notebook shows in its own block, and `where` prints the
   programs being run.
@@ -103,7 +103,7 @@ differently here from the native prompt (see [debugging](debugging.md)).
 - `step`, `next`, `continue` and `stop` raise `Debug-Error`: there is no paused
   program to resume.
 
-Not available yet: pausing a cell at `@` so that the next cells run at that point
+Not available yet: pausing a cell at `breakpoint` so that the next cells run at that point
 on the same stacks and the ops above resume it, and the JupyterLab debugger
 panel (breakpoints set in cells, a call stack and a view of the stacks). Both are
 possible with the kernel's explicit control stack, but they are larger pieces of

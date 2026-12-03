@@ -1,0 +1,98 @@
+;@puzzle
+;@title Weigh the shelves
+;@goal Define `weigh` ( S -- ), which replaces everything on the shelf S with its total weight, using lowercase ops only.
+;@hints 2
+;@tags named-stack context quotation
+;@difficulty 3
+;@solution ((depth (+) swap 1 - times) swap @) (weigh) PUSH guess
+;@right ((snapshot sum depth 1 - (nip) swap times) swap @) (weigh) PUSH guess
+;@wrong ((+) swap @) (weigh) PUSH guess
+;@wrong (dup SNAPSHOT sum swap dup CLEAR PUSH) (weigh) PUSH guess
+;@description
+; The stock room has three shelves, `shelf.a`, `shelf.b` and `shelf.c`, each holding the weights of its parcels. At closing time every shelf must hold a single number: its total weight.
+; Define `weigh` so that `(shelf.a) weigh` does it for one shelf, whatever it holds, leaving the default stack as it was. The catch: the uppercase primitives that reach into a named stack (`PUSH`, `POP`, `SNAPSHOT`, `CLEAR`, ...) stay out of the stock room, so `weigh` may use lowercase ops only. It has to do its work *at* the shelf.
+; Try `(shelf.a) weigh`, use `restart` to put the parcels back, and run `guess` to have `weigh` checked on shelves of its own.
+; Once solved: weigh all three shelves with one line.
+;@enddescription
+;@end
+
+; `L S @` runs L at the stack S: while L runs, S is the current stack, so depth, clear and
+; snapshot see the shelf alone.
+;
+; Reference solution: 
+;
+;     ((depth (+) swap 1 - times) swap @) (weigh) PUSH guess
+;
+; Another accepted answers: 
+;
+;     ((depth 1 - (+) swap times) swap @) (weigh) PUSH guess
+;     ((snapshot sum depth 1 - (nip) swap times) swap @) (weigh) PUSH guess
+
+"include/std.bo" require
+"examples/puzzles/lib.bo" require
+
+;restart ( -- ) put the parcels back on the shelves
+    (
+    ((shelf.a) (shelf.b) (shelf.c)) (apply CLEAR) foreach
+    (3 1 2) (shelf.a) @
+    (10 20 30 40) (shelf.b) @
+    (5) (shelf.c) @
+    )
+    (restart)
+PUSH
+
+;__upper ( L -- n ) how many ops in L, at any depth, have a name that starts with an uppercase letter
+    (
+    0
+        (
+        dup unittype
+        dup 1 =
+            (drop apply __upper +)
+            (2 = (name unconsl swap drop apply dup 65 >= swap 90 <= and +) (drop) branch)
+        branch
+        )
+    foldl
+    )
+    (__upper)
+PUSH
+
+;__try ( L -- 0|1 ) put the weights in L on a test shelf, weigh it, and check that the shelf then
+;holds their total alone and that the default stack has as many values as before
+    (
+    (puzzle.shelf) CLEAR
+    dup (puzzle.shelf) @ sum
+    depth (puzzle.depth) PUSH
+    (puzzle.shelf) weigh
+    depth (puzzle.depth) POP =
+    (puzzle.shelf) SNAPSHOT rot unit puzzle.eq and
+    )
+    (__try)
+PUSH
+
+(weigh)
+(
+    (puzzle.upper) CLEAR
+    (weigh) TOP __upper dup (puzzle.upper) PUSH 0 =
+    ((3 1 2) (5) (10 20 30 40) (7 -7 1) (0 0)) 1 (apply __try and) foldl
+    and
+    (puzzle.shelf) DELETE
+)
+puzzle.require
+
+(
+    ((puzzle.upper) TOP 0 >)
+    ("Not solved yet: weigh uses an uppercase primitive. Do the work at the shelf instead." emits)
+    ("Not solved yet." emits)
+    ifte
+)
+(puzzle.message.wrong) PUSH
+
+restart
+(
+    "`L S @` runs the list L at the shelf S: inside L, the default stack is the shelf itself, so depth, clear and snapshot see only its parcels."
+    "At the shelf, depth tells how many weights there are, and + run one time fewer than that adds them all up: (+) n times."
+) (puzzle.hints) PUSH
+"((depth (+) swap 1 - times) swap @) (weigh) PUSH guess" (puzzle.reveal) PUSH
+
+; the ops the puzzle provides are locked: TOP shows them, but they cannot be redefined by accident
+(guess hint reveal restart) (LOCK) foreach

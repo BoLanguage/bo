@@ -806,6 +806,8 @@ static const struct { const char *op, *primitive; int hot; } specializations[] =
     {"ifte", "IFTE", H_COLD}, {"+", "ADD", H_ADD}, {"-", "SUB", H_SUB},
     {"*", "MUL", H_MUL}, {"/", "DIV", H_DIV}, {"//", "IDIV", H_IDIV},
     {"=", "EQUAL", H_EQ}, {"rec", "REC", H_REC0},
+    {"add", "ADD", H_ADD}, {"sub", "SUB", H_SUB}, {"mul", "MUL", H_MUL}, {"div", "DIV", H_DIV},
+    {"idiv", "IDIV", H_IDIV}, {"equal", "EQUAL", H_EQ},
     {"loop", "LOOP", H_COLD}, /* compiled to jumps in compile_list; listed to track its definition */
 };
 

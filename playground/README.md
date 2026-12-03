@@ -13,7 +13,7 @@ again, also while it runs. Drag the
 sidebar's edge to resize it (the width is remembered, double-click resets it). Where the window is
 900px wide or less (a tablet, say), there is no room beside the page: the editor is stacked with it instead,
 after the prompt and the stacks, before the footer, and opened from the `+` menu. The prompt keeps
-working while a program is paused, evaluating at the pause point, and a breakpoint (`@`) pauses a
+working while a program is paused, evaluating at the pause point, and a breakpoint (`breakpoint`) pauses a
 program, from the editor or from the prompt itself (the prompt then turns yellow, and the ops
 `step`, `next`, `continue` and `stop` typed there act like the buttons); see
 [debugging](../doc/debugging.md).
@@ -78,7 +78,14 @@ the visible stack arrangement the goal. `09-submit-stack-program.bo` shows a puz
 `restart` op, a visible submitted-program stack, and a custom scored completion message.
 `10-shunting-yard.bo` keeps its state on locked named stacks that only its own ops change (they
 unlock, move and lock again), so `guess` cannot be fooled by pushing the answer directly, and its ops
-draw the state with `display-html` where it exists and as text elsewhere.
+draw the state with `display-html` where it exists and as text elsewhere. `11-weigh-the-shelves.bo`
+checks the definition itself as well as its effect: `weigh` may use lowercase ops only, so the
+player has to run it at the shelf with `@`, and a custom wrong message says why an otherwise
+working definition was refused.
+Every puzzle ends by locking the ops it provides (`guess`, `hint`, `reveal`, and its own such as
+`restart`), so the stacks panel shows them as locked, after the stacks the player works on, and
+redefining one by accident raises `Permission-Error`; `TOP` still shows them. The hidden `puzzle.`
+stacks are left unlocked, since `guess` and `hint` record the play on some of them.
 
 No stacks are displayed on a fresh page or after "Reset everything" (which `exit` typed at the
 prompt does too, with a message giving the exit status). Once something is on a stack
@@ -106,7 +113,7 @@ appeared counts as having been empty (`1 +1`), and its items are marked as new; 
 redefined counts from the library's own definitions.
 
 Fast run: Run starts the program on a fresh machine without the stepper, which is faster (about 2x
-on the examples) but can only be paused by a breakpoint (`@`); while it runs, the Pause button reads Stop and restarts the machine. A program already loaded in
+on the examples) but can only be paused by a breakpoint (`breakpoint`); while it runs, the Pause button reads Stop and restarts the machine. A program already loaded in
 the stepper (paused) is still finished by Run in the stepper.
 
 The prelude, `prelude.bo`, is loaded on every machine after the standard library, so its ops count as

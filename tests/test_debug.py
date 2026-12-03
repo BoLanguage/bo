@@ -47,12 +47,12 @@ class PausedPrompt(unittest.TestCase):
         return specialized
 
     def test_a_breakpoint_pauses_and_the_prompt_runs_at_the_pause_point(self):
-        out, err = self.both("(1 @ +) (succ_debug) PUSH", "2 succ_debug", "ps", "10 +", "step", "ps")
+        out, err = self.both("(1 breakpoint +) (succ_debug) PUSH", "2 succ_debug", "ps", "10 +", "step", "ps")
         self.assertEqual(err, "")
         self.assertEqual(out, pause("succ_debug", "2 1", "+") + "  1: 2\n  0: 1\n  0: 13\n")
 
     def test_step_goes_into_user_ops_and_next_runs_them(self):
-        program = ("(1 +) (succ) PUSH", "(@ succ succ) (twice) PUSH", "0 twice")
+        program = ("(1 +) (succ) PUSH", "(breakpoint succ succ) (twice) PUSH", "0 twice")
         out, err = self.both(*program, "step", "step", "step")
         self.assertEqual(err, "")
         self.assertEqual(out, pause("twice", "0", "succ") + pause("succ", "0", "1")
@@ -62,13 +62,13 @@ class PausedPrompt(unittest.TestCase):
         self.assertEqual(out, pause("twice", "0", "succ") + pause("twice", "1", "succ") + "  0: 2\n")
 
     def test_step_stops_before_literals_and_ops_of_the_users_code_only(self):
-        out, err = self.both("(1 +) (succ) PUSH", "(@ 5 dup + succ) (f) PUSH", "f", "step", "step", "step")
+        out, err = self.both("(1 +) (succ) PUSH", "(breakpoint 5 dup + succ) (f) PUSH", "f", "step", "step", "step")
         self.assertEqual(err, "")
         self.assertEqual(out, pause("f", "(empty)", "5") + pause("f", "5", "dup")
                          + pause("f", "5 5", "+") + pause("f", "10", "succ"))
 
     def test_continue_runs_to_the_next_breakpoint_or_the_end_and_stop_drops_the_program(self):
-        program = ("(1 @ 2 @ 3) (f) PUSH", "f")
+        program = ("(1 breakpoint 2 breakpoint 3) (f) PUSH", "f")
         out, err = self.both(*program, "continue", "ps", "continue", "ps")
         self.assertEqual(err, "")
         self.assertEqual(out, pause("f", "1", "2") + pause("f", "1 2", "3")
@@ -83,18 +83,18 @@ class PausedPrompt(unittest.TestCase):
                                             for name in ("STEP", "NEXT", "CONTINUE", "STOP")])
 
     def test_an_error_at_the_prompt_is_not_caught_by_the_paused_program(self):
-        out, err = self.both("(@ 1) (drop 99) catch", "1 0 /", "continue", "ps")
+        out, err = self.both("(breakpoint 1) (drop 99) catch", "1 0 /", "continue", "ps")
         self.assertIn("Domain-Error (DIV)", err)
         self.assertEqual(out, pause(None, "(empty)", "1") + "  2: 1\n  1: 0\n  0: 1\n")
 
     def test_where_lists_the_programs_being_run(self):
-        out, err = self.both("(1 @ +) (s) PUSH", "(0 s 5) (outer) PUSH", "outer", "where", "step", "where")
+        out, err = self.both("(1 breakpoint +) (s) PUSH", "(0 s 5) (outer) PUSH", "outer", "where", "step", "where")
         self.assertEqual(err, "")
-        self.assertEqual(out, pause("s", "0 1", "+") + "s: (1 @) | (+)\nouter: (0 s) | (5)\n"
+        self.assertEqual(out, pause("s", "0 1", "+") + "s: (1 breakpoint) | (+)\nouter: (0 s) | (5)\n"
                          + pause("outer", "1", "5") + "outer: (0 s) | (5)\n")
 
     def test_an_exception_handler_that_is_a_breakpoint_pauses_where_an_error_happened(self):
-        out, err = self.both("(1 0 /) (bad) PUSH", "(@) (EXCEPTION) PUSH", "7 bad 5", "continue",
+        out, err = self.both("(1 0 /) (bad) PUSH", "(breakpoint) (EXCEPTION) PUSH", "7 bad 5", "continue",
                              "(EXCEPTION) POP drop", "ps")
         error = "((Domain-Error) (DIV) (1 0) (115 116 100 105 110) 1)"
         self.assertEqual(err, "")
@@ -111,21 +111,21 @@ class PausedPrompt(unittest.TestCase):
         self.assertEqual(out, "  2: 1\n  1: 0\n  0: 3\n", "a caught error does not pause")
 
     def test_a_conditional_breakpoint_pauses_only_when_its_condition_holds(self):
-        out, err = self.both("(dup 2 > @if drop) (f) PUSH", "1 f", "2 f", "3 f")
+        out, err = self.both("(dup 2 > ?breakpoint drop) (f) PUSH", "1 f", "2 f", "3 f")
         self.assertEqual(err, "")
         self.assertEqual(out, pause("f", "3", "drop"))
 
     def test_end_of_input_leaves_a_paused_program_alone(self):
-        out, err = self.both("(@ 1) (f) PUSH", "f")
+        out, err = self.both("(breakpoint 1) (f) PUSH", "f")
         self.assertEqual(err, "")
         self.assertEqual(out, pause("f", "(empty)", "1"))
 
     def test_without_the_option_a_breakpoint_does_nothing_on_piped_input(self):
-        out, err = self.session("(1 @ +) (s) PUSH", "2 s", "ps", flags=())
+        out, err = self.session("(1 breakpoint +) (s) PUSH", "2 s", "ps", flags=())
         self.assertEqual((out, err), ("  0: 3\n", ""))
 
     def test_a_breakpoint_in_a_script_or_an_included_file_does_nothing(self):
-        result = subprocess.run([str(C_BIN), "-e", f"{STD} (1 @ 2) apply ps"], cwd=ROOT,
+        result = subprocess.run([str(C_BIN), "-e", f"{STD} (1 breakpoint 2) apply ps"], cwd=ROOT,
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual((result.stdout, result.stderr), ("  1: 1\n  0: 2\n", ""))
 
@@ -137,10 +137,10 @@ class PausedPrompt(unittest.TestCase):
 
 @unittest.skipUnless(C_BIN.exists(), "the C runtime is not built")
 class DebuggedFile(unittest.TestCase):
-    """`bo --debug FILE` stops before the first item of the file; `continue` runs to the next `@`."""
+    """`bo --debug FILE` stops before the first item of the file; `continue` runs to the next `breakpoint`."""
 
     PROGRAM = (f"{STD}\n(1 +) (succ) PUSH\n(2 *) (__double) PUSH\n(__double succ) (f) PUSH\n"
-               "5 f\n@\n10 *\n\"done\" emits nl\n")
+               "5 f\nbreakpoint\n10 *\n\"done\" emits nl\n")
 
     def run_bo(self, *arguments, text="", generic=False, files=None):
         env = os.environ.copy()
@@ -211,7 +211,7 @@ class DebuggedFile(unittest.TestCase):
 class DebuggingInPython(unittest.TestCase):
     def test_python_has_no_prompt_to_pause_so_a_breakpoint_does_nothing(self):
         machine = python_machine()
-        self.assertTrue(machine.execute("1 @ 2 (3) () BREAKPOINT"))
+        self.assertTrue(machine.execute("1 breakpoint 2 (3) () BREAKPOINT"))
         self.assertEqual(machine.data, [1, 2, [3]])
 
     def test_the_commands_raise_debug_error(self):

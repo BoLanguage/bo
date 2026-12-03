@@ -26,3 +26,6 @@
 (absolute) (-7 absolute 7 = 3 absolute 3 = * 0 absolute 0 = *) puzzle.require
 ("Use (dup 0 <) for the condition, (neg) for the true branch, and (nop) for the false branch.") (puzzle.hints) PUSH
 "((dup 0 <) (neg) (nop) ifte) (absolute) PUSH guess" (puzzle.reveal) PUSH
+
+; the ops the puzzle provides are locked: TOP shows them, but they cannot be redefined by accident
+(guess hint reveal) (LOCK) foreach

@@ -191,7 +191,7 @@ export function createStore(createClient, { files = {}, input = "", chunk = RUN_
     })),
     /**
      * Runs `code` on a fresh machine without the stepper: optimized and faster, but it can only be
-     * paused by a breakpoint (`@`), after which the program is paused as if it had been stepped.
+     * paused by a breakpoint (`breakpoint`), after which the program is paused as if it had been stepped.
      * Output arrives while it runs; only `stop` (which replaces the machine) interrupts it.
      */
     runFast: (code) => enqueue(() => observed("runFast", { code }, async () => {
@@ -230,7 +230,7 @@ export function createStore(createClient, { files = {}, input = "", chunk = RUN_
     /**
      * Evaluates `code` on the current machine. A paused program stays paused where it is, and the
      * code runs at that point; it may resume the program (the commands step, next, continue and stop).
-     * Otherwise the code is a program of its own, and a breakpoint (`@`) in it pauses it. If the code
+     * Otherwise the code is a program of its own, and a breakpoint (`breakpoint`) in it pauses it. If the code
      * calls `exit`, everything is emptied as by `clearStacks` and the output is cleared, and the exit
      * status is returned (otherwise null).
      */
@@ -269,11 +269,14 @@ export function createStore(createClient, { files = {}, input = "", chunk = RUN_
         await initMachine();
         await refresh();
     })),
-    /** Starts a fresh machine and evaluates setup code without echoing it as prompt input. */
+    /**
+     * Starts a fresh machine and evaluates setup code without echoing it as prompt input. The code is
+     * loaded as the editor's program file, so that its private ops are hidden, as an example's are.
+     */
     setup: (code) => interrupting(() => observed("setup", { code }, async () => {
         set({ output: [], echo: "", source: "program", fast: null });
         await initMachine();
-        const ok = await client.eval(code);
+        const ok = await client.eval(code, { file: PROGRAM_FILE });
         await refresh();
         if (!ok) throw new Error("setup failed");
     })),

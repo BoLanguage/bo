@@ -9,7 +9,7 @@ from generate_adapters import (
     CORE_DERIVED,
     NO_DEFAULT_ADAPTERS,
     PRIMITIVE_DOCS,
-    default_adapter_doc,
+    default_adapter_docs,
     native_names,
     primitive_docs,
 )
@@ -69,8 +69,9 @@ def inventory():
            for entry in primitives):
         raise ValueError("primitive effects must describe both default and selected stacks")
     adapters = [
-        default_adapter_doc(doc)
+        adapter
         for doc in docs if doc["name"] not in NO_DEFAULT_ADAPTERS
+        for adapter in default_adapter_docs(doc)
     ]
     derived = [
         entry for path in DERIVED_SOURCES for entry in parse_derived(path)

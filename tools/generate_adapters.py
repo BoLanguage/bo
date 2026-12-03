@@ -25,8 +25,8 @@ NO_DEFAULT_ADAPTERS = frozenset({
     "LOCKED",
     "DELETE",
 })
-# Primitives whose default-stack wrapper is a symbol instead of the lowercase spelling:
-# a symbol cannot be confused with the uppercase primitive, so no spelled twin is defined.
+# Primitives whose default-stack wrapper also has a symbol: every primitive gets its lowercase
+# spelling (`add` for `ADD`), and these get the symbol too, defined directly from the primitive.
 SYMBOL_ADAPTERS = {
     "ADD": "+",
     "SUB": "-",
@@ -40,7 +40,6 @@ SYMBOL_ADAPTERS = {
     "REDUCE": "..",
     "FETCH": "->",
     "STORE": "<-",
-    "BREAKPOINT": "@",
 }
 # Documented derived ops that core.bo defines itself next to the wrappers of their group:
 # `require` because every library module needs it before anything else can be loaded,
@@ -144,12 +143,23 @@ def primitive_docs():
 
 
 def adapter_name(primitive):
-    if primitive in SYMBOL_ADAPTERS:
-        return SYMBOL_ADAPTERS[primitive]
     qualifier, dot, action = primitive.rpartition(".")
     if not action.isupper():
         raise ValueError(f"primitive name must be uppercase: {primitive}")
     return f"{qualifier}{dot}{action.lower()}"
+
+
+def adapter_names(primitive):
+    """The spelled wrapper name, then the symbol if the primitive has one."""
+    names = [adapter_name(primitive)]
+    if primitive in SYMBOL_ADAPTERS:
+        names.append(SYMBOL_ADAPTERS[primitive])
+    return names
+
+
+def default_adapter_docs(primitive):
+    return [dict(default_adapter_doc(primitive), name=name)
+            for name in adapter_names(primitive["name"])]
 
 
 def default_adapter_doc(primitive):
@@ -173,8 +183,9 @@ def default_adapter_doc(primitive):
 
 def core_source(docs):
     adapters = [
-        default_adapter_doc(doc)
+        adapter
         for doc in docs if doc["name"] not in NO_DEFAULT_ADAPTERS
+        for adapter in default_adapter_docs(doc)
     ]
     if len({doc["name"] for doc in adapters}) != len(adapters):
         raise ValueError("primitive names produce duplicate default-stack adapter names")
