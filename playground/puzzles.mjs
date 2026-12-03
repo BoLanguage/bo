@@ -25,15 +25,12 @@ export const PUZZLE_SUPPORT_FILES = ["lib.bo"];
 export function createStaticPuzzleProvider(baseUrl, fetchText) {
     return {
         async load() {
-            const puzzles = [];
+            const names = [...PUZZLE_FILES, ...PUZZLE_SUPPORT_FILES];
+            // fetched together, not one after the other: the page waits for them before it can be used
+            const sources = await Promise.all(names.map((file) => fetchText(new URL(file, baseUrl))));
             const files = {};
-            for (const file of PUZZLE_FILES) {
-                const source = await fetchText(new URL(file, baseUrl));
-                files[`examples/puzzles/${file}`] = source;
-                puzzles.push({ ...parsePuzzle(source, file), id: file, source });
-            }
-            for (const file of PUZZLE_SUPPORT_FILES)
-                files[`examples/puzzles/${file}`] = await fetchText(new URL(file, baseUrl));
+            names.forEach((file, i) => { files[`examples/puzzles/${file}`] = sources[i]; });
+            const puzzles = PUZZLE_FILES.map((file, i) => ({ ...parsePuzzle(sources[i], file), id: file, source: sources[i] }));
             return { puzzles, files };
         },
     };

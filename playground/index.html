@@ -17,7 +17,10 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="layout" class="layout">
+<div id="loading" class="loading" role="status">
+  <div class="loading-card"><span class="spinner" aria-hidden="true"></span>Loading the playground&hellip;</div>
+</div>
+<div id="layout" class="layout" inert aria-busy="true">
   <aside id="editor-panel" class="sidebar" aria-label="Editor">
     <div id="editor-content" class="sidebar-content" inert>
       <div class="sidebar-inner">
@@ -75,7 +78,7 @@
     <main id="main">
       <div id="content" class="content">
         <section class="hero" aria-label="Prompt">
-          <h1 class="wordmark"><a href="https://bo-lang.org" target="_blank" rel="noopener" title="bo-lang.org, the Bo website (opens in a new tab)"><img class="mascot" src="../images/mascot.png" alt="" width="470" height="706">Bo <span>Playground</span></a></h1>
+          <h1 class="wordmark"><a href="https://bo-lang.org" target="_blank" rel="noopener" title="bo-lang.org, the Bo website (opens in a new tab)"><img class="mascot" src="mascot.webp" alt="" width="179" height="240">Bo <span>Playground</span></a></h1>
           <div id="version" class="runtime"></div>
           <div id="puzzle-goal" hidden></div>
           <form id="repl" class="prompt" autocomplete="off">

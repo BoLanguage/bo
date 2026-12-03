@@ -629,9 +629,12 @@ function addPuzzle(puzzle, { first = false } = {}) {
 // ---------------------------------------------------------------- start
 
 try {
-    for (const name of EXAMPLES.map((e) => e.file))
-        sources[`examples/${name}`] = await fetchText(new URL(name, examplesUrl));
-    const provided = await puzzleProvider.load();
+    // all fetched together, not one after the other: the page waits for them before it can be used
+    const [texts, provided] = await Promise.all([
+        Promise.all(EXAMPLES.map((e) => fetchText(new URL(e.file, examplesUrl)))),
+        puzzleProvider.load(),
+    ]);
+    EXAMPLES.forEach((e, i) => { sources[`examples/${e.file}`] = texts[i]; });
     Object.assign(sources, provided.files);
     for (const puzzle of provided.puzzles) addPuzzle(puzzle);
     actions.setFiles(sources);
@@ -678,11 +681,17 @@ function runShared() {
 }
 // a link pasted into a tab that already shows the playground only changes the fragment
 window.addEventListener("hashchange", loadShared);
-await loadShared();
-
-await actions.start();
-started = true;
-render(store.getState());
+try {
+    await loadShared();
+    await actions.start();
+    started = true;
+    render(store.getState());
+} finally {
+    // the page stays covered and inert (see index.html) until the examples, puzzles and machine are there
+    $("layout").inert = false;
+    $("layout").removeAttribute("aria-busy");
+    $("loading").hidden = true;
+}
 focusPrompt();
 runShared();
 

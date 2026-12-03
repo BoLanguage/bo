@@ -11,39 +11,19 @@ A Bo program looks like this:
 ;factorial.bo
 ;recursion: a definition that calls itself by name
 
-"include/stack.bo" require
-"include/io.bo" require
+; load the standard library
+"include/std.bo" require
 
-;local (private) definition for factorial
-    (
-    ; if n == 0
-        (
-        dup                 ; ( n -- n n )
-        0 =                 ; ( n n -- n 0|1 )
-        ) 
-    ; then 1
-        (drop 1)            ; ( n 0|1 -- 1 )
-    ; else n * fact(n-1)
-        (
-        dup                 ; ( n 0|1 -- n n )
-        1 -                 ; ( n n -- n n-1 )
-        __fact        
-        *                   ; ( n n-1 n-2 ... 1 -- n! )
-        ) 
-    ifte
-    )
-    (__fact)
-PUSH
+; define factorial as the op !
+(
+  (dup 0 =)        ; if n = 0
+  (drop 1)         ; then 1
+  (dup 1 - ! *)    ; else n * (n-1)!
+  ifte
+) (!) PUSH         ; push the quotation inside the stack named !
 
-;public interface for factorial
-    (__fact)
-    (!)
-PUSH
-
-15 (x) PUSH     ; push data in the x stack
-
-x !             ; top 15 from stack x on the default stack and execute code in !
-ps              ; print default stack --> 0: 1307674368000
+15 !               ; 1307674368000
+ps                 ; print the stack
 
 ```
 

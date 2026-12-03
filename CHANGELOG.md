@@ -14,6 +14,10 @@ for their banner and `--version`.
 - New practice puzzle, `examples/puzzles/10-shunting-yard.bo`: sort a train's wagons through a
   dead-end railway siding, a stack, with `shunt` and `depart`. The yard is drawn as HTML in the
   playground and as text elsewhere; its tracks are locked stacks that only those ops change.
+- The playground is covered by a "Loading the playground…" spinner, and cannot be used, until its
+  examples, puzzles and machine are ready. The examples and puzzles are fetched together, not one
+  after the other, and the title's mascot is a 9 kB `playground/mascot.webp` (made from
+  `images/mascot.png`) instead of the 500 kB original.
 
 ## 0.4.3 (2026-12-02)
 

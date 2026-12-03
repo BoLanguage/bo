@@ -10,6 +10,7 @@
      8. Stacks                     (default stack strip, stack columns, library list)
      9. Toast
      10. Optional onboarding
+     11. Loading cover
    Most visual choices (fonts, colours, spacing of the top of the page,
    the sidebar width) are variables in sections 1 and 2.
    ================================================================ */
@@ -625,4 +626,45 @@ h2 { margin: 1rem 0 0.4rem; font-size: 0.8rem; text-transform: uppercase; letter
     .onboarding, .onboarding.at-top { top: auto; bottom: 0; width: 100%; border-radius: 14px 14px 0 0; padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
     .onboarding-actions { flex-wrap: wrap; }
     .onboarding-actions > button { min-height: 2.35rem; }
+}
+
+/* ---------------------------------------------------------------- 11. loading cover */
+
+/* covers the page, which is inert meanwhile, until the examples, puzzles and machine are ready. It fades in after
+   a moment, so that a quick start does not flash. */
+.loading {
+    position: fixed;
+    z-index: 60;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--bg) 55%, transparent);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    animation: loading-in 0.25s ease-out 0.15s both;
+}
+.loading[hidden] { display: none; }
+.loading-card {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.75rem 1.2rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--panel);
+    color: var(--muted);
+    box-shadow: var(--shadow);
+}
+.spinner {
+    width: 1.1rem;
+    height: 1.1rem;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+}
+@keyframes loading-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+    .spinner { animation-duration: 2.4s; }
 }
