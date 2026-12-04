@@ -1,7 +1,7 @@
 
 # Meet Bobo
 
-Bo's mascot is the blue-footed booby [^1] **Bobo**. 
+Bo's mascot is the blue-footed booby [^1] **Bobo**, in the typical way of displaying by raising a foot!
 
 <img src="../images/mascot.png" alt="Bobo" height="300"/><br>
 

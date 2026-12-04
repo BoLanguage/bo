@@ -68,8 +68,6 @@ redefinition.
 - Source diagnostics track the innermost source location. Nested includes do
   not yet expose a full include stack.
 
-These are also collected in [open questions](open-questions.md).
-
 ### Performance
 
 Bo is an experimental execution model, not a performance claim. The current

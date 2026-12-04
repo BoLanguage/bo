@@ -1,6 +1,6 @@
 {
   "name": "bo-jupyterlab",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "CodeMirror syntax highlighting for Bo in JupyterLab",
   "license": "MIT",
   "main": "lib/index.js",

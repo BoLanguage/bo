@@ -212,5 +212,5 @@ The final default stack contains `12 12`.
 - [Primitives](primitives.md) documents kernel primitives and stack effects.
 - [Library](library.md) documents default-stack wrappers and derived ops.
 - [Examples](examples.md) contains larger recursive, list-processing and concurrent programs.
-- [The playground](../playground/README.md) explains the editor, debugger, puzzles and stack visualizer.
+- The [playground](../playground/README.md) explains the editor, debugger, puzzles and stack visualizer.
 

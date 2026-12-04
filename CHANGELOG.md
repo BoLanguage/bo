@@ -6,7 +6,7 @@ a patch bump only fixes or optimizes. The current version lives in the
 `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read 
 for their banner and `--version`.
 
-## Unreleased
+## 0.5.1 (2026-12-04)
 
 - The chess example (`examples/18-chess.bo`) can be played against the computer. `play` now takes
   the number of people who play: `2 play` is a game between two players, `1 play` a game against Bo,

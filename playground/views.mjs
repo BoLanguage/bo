@@ -249,7 +249,7 @@ export function defaultStackRow(stack, before, tools) {
     }).reverse();
     return h("section", { class: `stack origin-default wide${stack.locked ? " is-locked" : ""}`, "data-name": "" },
         h("header", {},
-            h("h3", {}, "default stack"),
+            h("h3", { title: "top level default stack" }, "ROOT"),
             stack.locked && lockBadge(),
             h("span", { class: "depth", title: "number of items" },
                 `${stack.depth} ${stack.depth === 1 ? "item" : "items"}`,

@@ -6,18 +6,34 @@ the I/O module. They are tested on both implementations against
 `examples/expected/`. Run an example from the repository root, for example
 `c/bo examples/02-lists.bo`.
 
-The programs use a recommended (not enforced) vertical layout with the quotations go on their own indented lines:
+The programs use a recommended (not enforced) comment-rich vertical layout with the quotations go on their own indented lines:
 
-```
-    (
-        (dup 0 =) 
-        (drop 1) 
-        (dup 1 - fact *) 
-    ifte
+```bo
+;square-list ( L -- L2 ): square the elements of a list
+    ( 
+        (
+                ; L' (n)
+        apply   ; L' n
+        2 ^     ; L' n^2
+        unit    ; L' (n^2)
+        ) 
+    map         ; L
     )
-    (fact)
+    (square-list)
 PUSH
+
+1 1 5 range     ; (1 2 3 4 5) 
+square-list     ; (1 4 9 16 25)
 ```
+
+Depending on the context, simple operations can also be written in a compact form. Here is the very same definition of above used as a private helper:
+```bo
+;__sqL ( L -- L2 ): square the elements of a list
+    ((apply 2 ^ unit) map) (__sqL) PUSH
+1 1 5 range __sqL
+```
+
+
 Helper ops are private ops with two leading underscores (for example `__lenacc` in `include/list.bo`), as explained in the [language guide](language.md#private-ops).
 
 The examples use only the standard library: for example `say`, `sum`, ranges with `:` (`1 10 :` is `(1 2 ... 10)`), dictionary keys with `tagkey`, and variables with `set`/`get`/`incr`. `filter` is a standard-library op (with `mask`, `reverse`, `startswith`, `endswith` and `contains`, in `include/list.bo`); its predicates receive element units; `selector` converts a string holding a valid op name to a selector, and `tagkey` encodes a value under a selector tag as a named-stack selector.
@@ -47,41 +63,47 @@ The examples use only the standard library: for example `say`, `sum`, ranges wit
 
 Two conventions that the examples rely on and that are easy to trip over: the value of a variable is stored as itself (`0 (COUNT) PUSH`) and naming it pushes it, but a *list* stored in a stack is a program, so naming it runs it; read a list value with `(NAME) TOP` or define an op that pushes it with a doubled paren, `((1 2 3)) (DATA) PUSH`. And `ift`/`ifte` take their condition as a list to run (`(cond) (then) ift`); when the truth value is already on the stack use `(then) (else) branch`, or `when`/`unless` for one branch.
 
-```
-"three numbers on the default stack" drop
+```bo
+; three numbers on the default stack
 1 2 3
 
-"one list on the default stack" drop
+; one list on the default stack
 (1 2 3)
 
-"a string is a list of code points: same as (97 98 99)" drop
+; a string is a list of code points: same as (97 98 99)
 "abc"
 
-"define SUCC; 5 SUCC gives 6" drop
+; define SUCC
     (1 +)
     (SUCC)
 PUSH
-5 SUCC
+5 SUCC      ; 5 SUCC gives 6
 
-"override SUCC; 5 SUCC gives 7" drop
+; override SUCC
     (2 +)
     (SUCC)
 PUSH
-5 SUCC
+5 SUCC      ; 5 SUCC gives 7
 
-"restore the previous definition; 5 SUCC gives 6 again" drop
-(SUCC) POP drop
-5 SUCC
+; restore the previous definition
+    (SUCC) 
+POP
+5 SUCC      ; 5 SUCC gives 6 again
 
-"a constant is a stack whose top is a number; pi 2 * gives 6.28" drop
+; a constant is a stack whose top is a number
 (3.14) (pi) PUSH
-pi 2 *
+pi 2 *      ; pi 2 * gives 6.28
 
-"absolute value (the else-branch is left empty)" drop
+; absolute value (the else-branch is left empty)
     (dup 0 <)
     (neg)
-    ()
+    ()      ; or (nop)
 ifte
+
+; absolute value (equivalent alternatives)
+dup 0 < (neg) () branch
+dup 0 < (neg) when
+dup 0 > (neg) unless
 ```
 
 ### Factorial: are `lambda`/`rec` necessary?
