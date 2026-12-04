@@ -1,10 +1,6 @@
 # Examples
 
-The programs in `examples/` explicitly load
-`include/std.bo` with `require`, except for the Breeze tribute, which loads only
-the I/O module. They are tested on both implementations against
-`examples/expected/`. Run an example from the repository root, for example
-`c/bo examples/02-lists.bo`.
+The programs in `examples/` explicitly load `include/std.bo` with `require`, except for the Breeze tribute, which loads only the I/O module. They are tested on both implementations against `examples/expected/`. Run an example from the repository root, for example `c/bo examples/02-lists.bo`.
 
 The programs use a recommended (not enforced) comment-rich vertical layout with the quotations go on their own indented lines:
 
@@ -120,14 +116,14 @@ No. A recursive definition is just a named stack that calls itself, which is the
     (FACT)
 PUSH
 
-"10 FACT gives 3628800" drop
+; 10 FACT gives 3628800
 10 FACT
 ```
 
 `lambda` only adds *anonymous* recursion (useful inside a definition that should not create a name):
 
 ```
-"gives 120" drop
+; this gives 120 (in-place)
 5
     (
         (dup 0 =)
@@ -138,4 +134,4 @@ PUSH
 lambda
 ```
 
-and it is a kernel primitive pair: `LAMBDA` runs the program in a frame labelled by its selector and `REC` re-enters the innermost frame with the same label, so `lambda` and `rec` are the wrappers with the anonymous label `()`. The frame lives on the control stack, so an error that unwinds past it leaves nothing behind, and recursion in tail position runs in constant space. [Private ops](language.md#private-ops) use named labels, which keeps a callback from re-entering the wrong program.
+and it is a kernel primitive pair: `LAMBDA` runs the program in a frame labelled by its selector and `REC` re-enters the innermost frame with the same stack, so `lambda` and `rec` are the wrappers with the default stack `()`. The frame lives on the control stack, so an error that unwinds past it leaves nothing behind, and recursion in tail position runs in constant space. [Private ops](language.md#private-ops) use named labels, which keeps a callback from re-entering the wrong program.

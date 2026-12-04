@@ -1,9 +1,7 @@
-# BoLang for VS Code
+# VS Code extension for Bo
 
 This folder contains a syntax-highlighting extension for `.bo` files.
-Run `python3 tools/generate_vscode_grammar.py` from the repository root after
-changing runtime primitives or library definitions in `include/core.bo` or the other `include/*.bo` modules; `--check` verifies the committed
-grammar and JupyterLab token data are current.
+Run `python3 tools/generate_vscode_grammar.py` from the repository root after changing runtime primitives or library definitions in `include/core.bo` or the other `include/*.bo` modules; `--check` verifies the committed grammar and JupyterLab token data are current.
 
 Run `make vsix` (or `make all`) from the repository root to package the extension as `vscode/bolang-<VERSION>.vsix`, whose version comes from the `VERSION` file; install it manually, for example with `code --install-extension vscode/bolang-<VERSION>.vsix`.
 
