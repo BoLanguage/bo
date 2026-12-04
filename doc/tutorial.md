@@ -162,7 +162,7 @@ Naming the stack pushes its top number, so the default stack receives `42`. A li
 The doubled parentheses mean that the stored value is a list whose only
 element is the list `(1 2 3)`. `TOP` copies that stored outer list without executing it.
 
-`PUSH` stores what it is given, so `42 (answer) PUSH` keeps the number and `(42) (answer) PUSH` keeps the list `(42)`. Both leave `42` when `answer` is called, but `(answer) TOP` tells them apart. Use a list for a definition and a number for a variable.
+`PUSH` stores what it is given, so `42 (answer) PUSH` keeps the number and `(42) (answer) PUSH` keeps the list `(42)`. Both leave `42` when `answer` is called, but `(answer) TOP` tells them apart. Use a list for a definition, including a named constant that is meant to be composed or later computed, and a number for a variable.
 
 ## 7. One complete interaction
 
