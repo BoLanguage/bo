@@ -1,10 +1,10 @@
 # Playground+
 
-Playground+ is a local application built on the Bo playground. AI agents write Bo puzzles for the person using it, the person plays them in the playground, and Bo records what happens so that the next puzzle can fit. A local model can also be watched playing a puzzle the person has already played, and a finished run can be replayed. Everything runs on the user's own computer; nothing leaves it.
+Playground+ is a local application built on the Bo playground. AI agents write Bo puzzles for you, you play them in the playground, and Bo records what happens so that the next puzzle can fit. A local model can also be watched playing a puzzle you have already played, and a finished run can be replayed. Everything runs on the user's own computer; nothing leaves it.
 
 **Status**: implemented and experimental. Bo stays experimental and local; nothing here is a compatibility commitment.
 
-**Playgroun** (or PG) is the static page in `playground/`, published to GitHub Pages; **Playground+** is the local application in `playground-plus/` that serves it with more around it; the **runtime** is the WebAssembly build of Bo in `wasm/`.
+**Playground** (or PG) is the static page in `playground/`, published to GitHub Pages; **Playground+** is the local application in `playground-plus/` that serves it with more around it; the **runtime** is the WebAssembly build of Bo in `wasm/`.
 
 ## What it does
 
@@ -18,7 +18,7 @@ Playground+ is a local application built on the Bo playground. AI agents write B
 
 ## Principles
 
-- **The LLM authors; Bo verifies.** Every puzzle runs through checks on the real Bo machine before a human sees it. There is no second implementation of the language (no abstract solver).
+- **The LLM authors; Bo verifies.** Every puzzle runs through checks on the real Bo machine before you see it. There is no second implementation of the language (no abstract solver).
 - **Goals are open.** A goal is whatever Bo validator the puzzle ships, as in `examples/puzzles/`. Nothing restricts it to a catalogue of goal kinds.
 - **Narrow tools, no raw access.** Agents get workflow tools, never SQL or the filesystem.
 - **Record raw structured events**, never only LLM summaries.
@@ -41,7 +41,7 @@ The first build can involve large downloads, including Emscripten into `~/emsdk`
 
 `PORT=9000` picks another port and `OPEN=0` does not open a browser (also `PLAYGROUND_PLUS_PORT` and `PLAYGROUND_PLUS_OPEN=0`). The command prints the MCP configuration for this checkout. The plain playground is `make playground`. The data is in `playground-plus/data/` (git-ignored): the database (`playground-plus.sqlite`, or `$PLAYGROUND_PLUS_DB`) and the transcripts of the local models.
 
-For puzzles written here, install Ollama and pull a model that can use tools, for example `ollama pull gemma4:12b` (also measured: `qwen3.5:9b`). The page says whether a local model is available: under the wordmark, "Bo runtime 0.8.0 | Agent connected (Ollama)" or "... | Agent not connected (manual prompt required)", with the reason and what to install in its tooltip. Models under 7B parameters, which fail at the task, are not offered. Without Ollama everything else works, and puzzles can be asked from your own assistant.
+For puzzles written locally, install Ollama and pull a model that can use tools, for example `ollama pull gemma4:12b` (also measured: `qwen3.5:9b`). The page says whether a local model is available: under the wordmark, "Bo runtime 0.8.0 | Agent connected (Ollama)" or "... | Agent not connected (manual prompt required)", with the reason and what to install in its tooltip. Models under 7B parameters, which fail at the task, are not offered. Without Ollama everything else works, and puzzles can be asked from your own assistant.
 
 To connect an assistant, add the MCP server (see "MCP server"). To check puzzle files from the command line: `node playground-plus/validate.mjs FILE...`.
 
@@ -93,8 +93,7 @@ JSON under `/api/`. Every body is size-limited and validated; every POST needs a
 
 ## Puzzle package
 
-A package is **one Bo file**, the same format as the playground's own puzzles (`examples/puzzles/`): a `;@puzzle` comment header, then the setup source using the puzzle protocol (`puzzle.require`, `guess`,
-`puzzle.hints`, `puzzle.reveal`). A second layer (JSON) was rejected as the *stored* format: it would need a renderer that could drift from the file the player actually runs, and the existing puzzles become test fixtures for the harness. (What agents *send* is a small JSON spec that is compiled into this file: see "Puzzle specs".) The file is validated in two layers: a strict header parser (`parsePuzzle` in `playground/puzzles.mjs`, with size limits) and the harness running it on the real machine.
+A package is a small JSON spec (see below) that the agent send and is compiled into the same format as the playground's own puzzles (`examples/puzzles/`): a `;@puzzle` comment header, then the setup source using the puzzle protocol (`puzzle.require`, `guess`, `puzzle.hints`, `puzzle.reveal`). 
 
 Header directives (the first five are the playground's; the rest are used by the harness):
 
@@ -116,7 +115,7 @@ Tags come from a closed list (`TAGS` in `taxonomy.mjs`): `shuffle`, `arithmetic`
 
 ## Puzzle specs (what an agent sends)
 
-Experiments showed that small local models can write the creative part of a puzzle but not the mechanics: header counts, quoting, the check, and above all the *expected values* (arithmetic slips in the check were the commonest reason for failure). So agents do not write the Bo file. They send a **spec**, and `compile.mjs` builds the file, finding the expected results by running the agent's solution on the real machine. Agents write only the goal, the hints, the tags and the data. The raw file path still exists as an escape hatch (`validate_bo_puzzle` / `submit_bo_puzzle`, offered only with `PLAYGROUND_PLUS_RAW=1`, and the service functions `validatePuzzle` / `submitPuzzle`).
+Experiments showed that small local models can write the creative part of a puzzle but not the mechanics: header counts, quoting, the check, and above all the *expected values* (arithmetic slips in the check were the commonest reason for failure). So agents do not write a Bo file. They send a **spec**, and `compile.mjs` builds the file, finding the expected results by running the agent's solution on the real machine. Agents write only the goal, the hints, the tags and the data. The raw file path still exists as an escape hatch (`validate_bo_puzzle` / `submit_bo_puzzle`, offered only with `PLAYGROUND_PLUS_RAW=1`, and the service functions `validatePuzzle` / `submitPuzzle`).
 
 | field | |
 |---|---|
