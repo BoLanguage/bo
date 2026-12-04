@@ -6,6 +6,12 @@ a patch bump only fixes or optimizes. The current version lives in the
 `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read 
 for their banner and `--version`.
 
+## Unreleased
+
+- Chess example: added highlighted from-to cells after a move, improved bot (now weighs trades 
+  properly), and moved the chess test suite to `examples/chess-tests` (it must be run by hand, 
+  it isn't part of `make test`).
+
 ## 0.5.1 (2026-12-04)
 
 - The chess example (`examples/18-chess.bo`) can be played against the computer. `play` now takes

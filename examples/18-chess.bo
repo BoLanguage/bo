@@ -113,10 +113,12 @@ PUSH
 PUSH
 
 ;__cell ( r p f -- r S ) the HTML cell of the square on rank r and file f, holding piece p:
-;a light or dark square (a1 is dark), and the piece as a filled symbol in its side's colour
-;(U+FE0E asks for the text form of the symbol rather than an emoji)
+;a light or dark square (a1 is dark), tinted when the last move left or reached it, and
+;the piece as a filled symbol in its side's colour (U+FE0E asks for the text form of the
+;symbol rather than an emoji)
     (
-    2 pick + 2 mod ("l") ("d") branch "<td class='" swap append swap
+    dup 3 pick 1 - swap 1 - pair unit (__last) get in (" m") ("") branch -rot
+    3 pick + 2 mod ("l") ("d") branch rot append "<td class='" swap append swap
         (dup 0 =)
         (drop "'></td>")
         (dup 0 > (" w'>") (" b'>") branch swap abs 9824 swap - 65038 pair append "</td>" append)
@@ -133,6 +135,7 @@ PUSH
 .board td { width: 1em; height: 1em; padding: 0; text-align: center; vertical-align: middle; }
 .board .l { background: #eeeed2; }
 .board .d { background: #769656; }
+.board .m { background-image: linear-gradient(rgba(255, 215, 0, 0.5), rgba(255, 215, 0, 0.5)); }
 .board .w { color: #fff; text-shadow: 0 0 2px #000, 0 0 1px #000; }
 .board .b { color: #000; }
 .board th { font-size: 13px; font-weight: normal; opacity: 0.7; padding: 2px 6px; }
@@ -599,6 +602,7 @@ PUSH
     e8 -1 __setking
     ((0 4) (0 0) (0 7) (7 4) (7 0) (7 7)) (__rights) set      ; e1 a1 h1 e8 a8 h8 unmoved
     () (__ep) set                   ; the square a pawn just passed over with a double step
+    () (__last) set                 ; the squares the last move left and reached
     1 (__fullmove) set              ; the move number, incremented after black moves
     0 (__halfmove) set              ; half-moves since the last capture or pawn move
     __poskey unit (__history) set   ; the positions since then
@@ -640,6 +644,7 @@ PUSH
         (())
     branch (__ep) set
     (__board) get (__from) get (__to) get __after (__board) set
+    (__from) get (__to) get pair (__last) set
     (__rights) get (apply dup (__from) get \= swap (__to) get \= and) filter (__rights) set
     __tick
     __turn 0 < ((__fullmove) incr) when
@@ -754,7 +759,9 @@ PUSH
 ; ----- The computer player
 
 ; Bo looks two half-moves ahead: each of its legal moves, and what the opponent could win
-; with its best answer, a capture or a promotion. It counts material in centipawns (pawn
+; with its best answer, a capture or a promotion; for a capture, it plays out the trades
+; that follow on that square, each side taking back with its cheapest piece for as long as
+; it pays. It counts material in centipawns (pawn
 ; 100, knight 320, bishop 330, rook 500, queen 900), plays a mate in one when it sees one,
 ; scores a stalemate as a draw, likes central squares, pawn advances and castling a
 ; little, and breaks ties with a pseudo-random number, so that it does not always play
@@ -827,29 +834,50 @@ PUSH
 
 ((now) EXISTS) (now 1000 * floor) (1) ifte 2147483646 mod 1 + (__bseed) set
 
-;__threat ( t -- g ) what the opponent wins by capturing the piece of Bo's on square t of
-;board __bB, 0 if it cannot: the piece's value, less the value of the cheapest capturer
-;when Bo defends the square and can take back
+;__capturer ( B sq s -- (from c) ) the square of the cheapest piece of side s that can
+;legally capture on square sq of board B, and that piece's value c (a king counts 2000),
+;or (() 10000) if none can
     (
-    dup (__btt) set
-        ((__bB) get swap __turn neg __attacked)
+    (__bxs) set (__bxq) set (__bxB) set
+    (__squares) get
+        (apply (__bxB) get over -> __bxs * 0 > ((__bxB) get swap (__bxq) get __legalmove) (drop 0) branch)
+    filter
+    (() 10000)
         (
-        (__bB) get (__btt) get -> __value (__btv) set
-        (__squares) get
-            (apply (__bB) get over -> __turn * 0 < ((__bB) get swap (__btt) get __legalmove) (drop 0) branch)
-        filter
-            (dup null =)
-            (drop 0)
+        apply dup (__bxB) get swap -> abs (100 320 330 500 900 2000) swap nth apply   ; acc from c
+        dup 3 pick apply nip < (pair nip) (2drop) branch
+        )
+    foldl
+    )
+    (__capturer)
+PUSH
+
+;__see ( B sq s v -- g ) what side s wins by capturing the piece worth v on square sq of
+;board B, when both sides then keep taking back on sq with their cheapest piece for as
+;long as it pays: 0 if starting the exchange does not. It keeps its state on the stack,
+;so that it can call itself for each capture in turn.
+    (
+        (3 pick 3 pick 3 pick __attacked not)
+        (2drop 2drop 0)
+        (
+        3 pick 3 pick 3 pick __capturer                     ; B sq s v (from c)
+            (dup apply drop null =)
+            (drop 2drop 2drop 0)
             (
-            10000 (apply (__bB) get swap -> abs (100 320 330 500 900 2000) swap nth apply min) foldl
-            (__bB) get (__btt) get __turn __attacked
-            (neg __btv + 0 max) (drop __btv) branch
+            apply swap 5 pick swap 5 pick __after           ; B sq s v c B'
+            4 pick 4 pick neg 3 pick __see                  ; B sq s v c g'
+            nip - 0 max nip nip nip                         ; g
             )
         ifte
         )
-        (0)
     ifte
     )
+    (__see)
+PUSH
+
+;__threat ( t -- g ) what the opponent wins on board __bB by capturing the piece of Bo's
+;on square t and trading there (see __see), 0 if it cannot
+    ((__bB) get swap __turn neg (__bB) get 2 pick -> __value __see)
     (__threat)
 PUSH
 
