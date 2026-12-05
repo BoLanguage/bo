@@ -6,7 +6,7 @@ Bo has a Python reference implementation in `python/bo/` and a native C runtime 
 
 The source is tokenized and lowered to numbers, lists, and first-class ops before execution. Parentheses form nested list values, strings lower to lists of Unicode code points, and each top-level form retains its source line for error reporting. An op identifies a named stack. When the op runs, the runtime executes the current top value if it is a list, pushes it if it is a number, or invokes a kernel primitive if the stack is empty and that name is native. This keeps user definitions, redefinitions, and primitive dispatch within one lookup model.
 
-The data stack and named stacks hold the same kinds of values. Lists are immutable, and ops remain distinct values from lists of character codes. Named-stack contents are dynamically resolved, so definitions can be changed while programs are running without freezing an op to an earlier definition. Native stacks are protected by default; a definition can shadow a native primitive only after its stack is explicitly unlocked. See the [language reference](language.md) for the observable semantics.
+The data stack and named stacks hold the same kinds of values. Lists are immutable, and ops remain distinct values from lists of character codes. Named-stack contents are dynamically resolved, so definitions can be changed while programs are running without freezing an op to an earlier definition. Native stacks are permanently locked, so no definition can shadow a native primitive; the default-stack wrappers are ordinary definitions and can be redefined. See the [language reference](language.md) for the observable semantics.
 
 ## Top-level execution
 

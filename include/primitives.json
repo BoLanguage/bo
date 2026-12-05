@@ -78,7 +78,7 @@
       "type": "primitive",
       "effect": "D: (s --), S: (... --)",
       "stack": "`S` (named `s`)",
-      "description": "On `S`, remove the stack itself, so that `EXISTS` reports 0 for it and its values are lost; pushing to it again creates it anew. The current stack, `ROOT`, a stack that a running `APPLY` returns to, and locked stacks, which include every primitive, cannot be deleted (`Permission-Error`); deleting an unlocked primitive's stack only discards its definitions, and the primitive remains. `CLEAR` only empties a stack, which then continues to exist."
+      "description": "On `S`, remove the stack itself, so that `EXISTS` reports 0 for it and its values are lost; pushing to it again creates it anew. The current stack, `ROOT`, a stack that a running `APPLY` returns to, and locked stacks, which include every primitive, cannot be deleted (`Permission-Error`). `CLEAR` only empties a stack, which then continues to exist."
     },
     {
       "name": "LOCK",
@@ -94,7 +94,7 @@
       "type": "primitive",
       "effect": "D: (s --), S: ( -- )",
       "stack": "`S` (named `s`)",
-      "description": "On `S`, remove mutation protection. Unlocking a stack that is not locked, such as the default stack, changes nothing. Unlocking a primitive's stack lets a definition shadow the primitive."
+      "description": "On `S`, remove mutation protection. Unlocking a stack that is not locked, such as the default stack, changes nothing. A primitive's stack stays locked for good (`Permission-Error`), so no definition can shadow a primitive; redefine its wrapper, such as `+` for `ADD`, instead."
     },
     {
       "name": "DROP",

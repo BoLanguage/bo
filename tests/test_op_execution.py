@@ -355,17 +355,12 @@ class OpExecution(unittest.TestCase):
         self.assertEqual(data[0][1], [Op("EXECUTE")])
         self.assertEqual(data[0][2], [[Op("NOT-DEFINED")]])
 
-    def test_primitive_stack_protection_and_redefinition(self):
+    def test_primitive_stacks_are_permanently_locked(self):
         data = run("((1) (DROP) PUSH) () catch")
         self.assertEqual(data[-1][0], [Op("Permission-Error")])
-        self.assertEqual(run('(DROP) UNLOCK (99) (DROP) PUSH 42 drop (DROP) POP drop'),
-                         [42, [], 99])
-
-    def test_drop_redefinition_in_active_frame(self):
-        self.assertEqual(
-            run('((DROP) UNLOCK (99) (DROP) PUSH "x" drop 7) (TEST) PUSH TEST'),
-            [[120], [], 99, 7],
-        )
+        data = run("((DROP) UNLOCK) () catch (DROP) LOCKED 42 drop")
+        self.assertEqual(data[0][:3], [[Op("Permission-Error")], [Op("UNLOCK")], [[Op("DROP")]]])
+        self.assertEqual(data[1:], [1])
 
     def test_unit_callbacks_for_map_and_fold(self):
         self.assertEqual(

@@ -2,7 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read for their banner and `--version`.
 
-## Unreleased
+## 0.6.0 (2026-12-05)
+
+- Breaking: primitives are now locked for good. `UNLOCK` on a primitive's stack, such as `(ADD) UNLOCK`, raises `Permission-Error`, so no definition can shadow a primitive any more (before, `(ADD) UNLOCK (+) (ADD) PUSH` made `1 2 +` call itself forever, and every library op built on `ADD` changed with it). Redefine the default-stack wrapper instead (`+`, `add`, `drop`, ...), which stays an ordinary definition. The C runtime no longer tracks primitive stacks as dependencies of its compiled specializations, since they cannot change.
+
+- Breaking: `core.bo` no longer defines the wrappers `lock` and `unlock`. They act on the current stack, which cannot be locked, so `lock` could only raise `Permission-Error` (for example in `(1 2 lock) (abc) @`) and `unlock` could only do nothing, as for `DELETE`, which has no wrapper either. Name the stack instead: `(1 2) (abc) @ (abc) LOCK`.
 
 - Chess example: added highlighting of from/to cells after a move, and improved bot (now it weighs trades properly).
 

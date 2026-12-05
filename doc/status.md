@@ -52,6 +52,8 @@ The C runtime interprets compiled operation sequences. It has no machine-code JI
 
 Bo is an experimental execution model, not a performance claim. The current benchmarks are smoke tests and workload samples, not portable comparative measurements. See [benchmarks](benchmarks.md) before drawing conclusions from a timing.
 
+As a guiding principle, anything expressible in Bo is intended to be defined in Bo rather than added as a kernel primitive, although this often comes at a performance cost.
+
 ### Browser and editor surfaces
 
 - The WebAssembly, playground, VS Code extension and Jupyter integration are part of the project but remain subject to the 0.x compatibility policy.

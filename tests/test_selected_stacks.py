@@ -14,8 +14,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 import generate_adapters  # noqa: E402
 
 WRAPPERS = {
-    "snapshot": "SNAPSHOT", "depth": "DEPTH", "clear": "CLEAR", "lock": "LOCK",
-    "unlock": "UNLOCK", "drop": "DROP", "pick": "PICK", "roll": "ROLL",
+    "snapshot": "SNAPSHOT", "depth": "DEPTH", "clear": "CLEAR", "drop": "DROP", "pick": "PICK",
+    "roll": "ROLL",
     "unit": "UNIT", "consl": "CONSL", "consr": "CONSR", "unconsl": "UNCONSL", "unconsr": "UNCONSR",
     "type": "TYPE", "ratio": "RATIO", "apply": "APPLY", "ifte": "IFTE", "loop": "LOOP",
     "parallel": "PARALLEL",

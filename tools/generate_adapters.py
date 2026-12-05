@@ -16,7 +16,7 @@ PRIMITIVE_DOCS = ROOT / "include" / "primitives.json"
 # These primitives have no plain default-stack wrapper: `PUSH`, `POP`, `TOP`, `EXISTS` and `LOCKED`
 # transfer to or inspect a selected stack rather than applying an operation to it (`() EXISTS` and
 # `() LOCKED` could only give the same answer),
-# and `DELETE` could only ever fail on the default stack.
+# and `DELETE` and `LOCK` could only ever fail on the current stack, which `UNLOCK` leaves unchanged.
 NO_DEFAULT_ADAPTERS = frozenset({
     "PUSH",
     "POP",
@@ -24,6 +24,8 @@ NO_DEFAULT_ADAPTERS = frozenset({
     "EXISTS",
     "LOCKED",
     "DELETE",
+    "LOCK",
+    "UNLOCK",
 })
 # Primitives whose default-stack wrapper also has a symbol: every primitive gets its lowercase
 # spelling (`add` for `ADD`), and these get the symbol too, defined directly from the primitive.

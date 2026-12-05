@@ -188,12 +188,16 @@ class StackSelectors(unittest.TestCase):
         self.assertEqual(error[:3], [[Op("Permission-Error")], [Op("LOCK")], [[]]])
         self.assertEqual((locked, total), (0, 3))
 
-    def test_deleting_an_unlocked_primitive_stack_keeps_the_primitive(self):
+    def test_primitive_stacks_cannot_be_unlocked_cleared_or_deleted(self):
         machine = self.run_both(
-            "(ADD) UNLOCK 5 (ADD) PUSH (ADD) DELETE (ADD) EXISTS (ADD) DEPTH 1 2 () ADD "
-            "() LEXICON (apply name \"ADD\" =) filter len"
+            "((ADD) UNLOCK) () catch ((ADD) CLEAR) () catch ((ADD) DELETE) () catch "
+            "(ADD) LOCKED (ADD) EXISTS (ADD) DEPTH 1 2 () ADD"
         )
-        self.assertEqual(machine.data, [1, 0, 3, 1])
+        unlock, clear, delete, *rest = machine.data
+        self.assertEqual(unlock[:3], [[Op("Permission-Error")], [Op("UNLOCK")], [[Op("ADD")]]])
+        self.assertEqual(clear[:2], [[Op("Permission-Error")], [Op("CLEAR")]])
+        self.assertEqual(delete[:2], [[Op("Permission-Error")], [Op("DELETE")]])
+        self.assertEqual(rest, [1, 1, 0, 3])
 
     def test_locked_is_what_delete_refuses(self):
         machine = self.run_both(

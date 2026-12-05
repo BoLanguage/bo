@@ -827,8 +827,7 @@ static int is_default_wrapper(Machine *m, Stack *st, Val name,
     int primitive_match = definition->len == 2 && is_op(definition->items[1]) &&
                           name_is(definition->items[1], primitive);
     Stack *target = primitive_match ? primitive_stack(m, primitive) : NULL;
-    return target && target->native && !target->len &&
-           !strcmp(target->native->name, primitive);
+    return target && target->native && !strcmp(target->native->name, primitive);
 }
 
 static int wrapper_specialization(Machine *m, Stack *st, Val name) {
@@ -1472,6 +1471,8 @@ static int n_lock(Machine *m, Val *a) {
 }
 static int n_unlock(Machine *m, Val *a) {
     (void)a;
+    /* primitives are permanently locked: nothing may shadow them */
+    if (m->selected && m->selected->native) return bo_err1(m, "Permission-Error", NULL, m->selector);
     if (m->selected && !m->selected_default) {
         m->selected->locked = 0;
         m->selected->locked_by = 0;
@@ -2235,7 +2236,7 @@ static Val broadcast_element(TensorParts *tensor, List *shape, const uint32_t *c
 }
 
 /* The native binary operation an op runs on a pair of numbers, or B_NONE: the op must
-   currently be a default-stack wrapper (() ADD), (() SUB), ... of an unmodified primitive. */
+   currently be a default-stack wrapper (() ADD), (() SUB), ... of a primitive. */
 static int op_operation(Machine *m, Val op) {
     static const char *const names[] = {"ADD", "SUB", "MUL", "DIV", "IDIV", "POW"};
     Stack *st = stack_lookup(m, list_of1(op), 0);
@@ -2247,7 +2248,7 @@ static int op_operation(Machine *m, Val op) {
     for (int i = 0; i < 6; i++) {
         if (!name_is(definition->items[1], names[i])) continue;
         Stack *target = primitive_stack(m, names[i]);
-        return target && target->native && !target->len && !strcmp(target->native->name, names[i])
+        return target && target->native && !strcmp(target->native->name, names[i])
                    ? i : B_NONE;
     }
     return B_NONE;
@@ -3013,9 +3014,7 @@ void machine_init(Machine *m) {
     }
     for (size_t i = 0; i < sizeof specializations / sizeof specializations[0]; i++) {
         Val op = from_op(as_list(str_list(specializations[i].op)));
-        Val primitive = from_op(as_list(str_list(specializations[i].primitive)));
         stack_lookup(m, list_of1(op), 2)->invalidates_code = 1;
-        stack_lookup(m, list_of1(primitive), 2)->invalidates_code = 1;
     }
     m->exception = stack_lookup(m, list_of1(from_op(as_list(str_list("EXCEPTION")))), 2);
     m->diagnostics = stack_lookup(m, list_of1(from_op(as_list(str_list("DIAGNOSTICS")))), 1);

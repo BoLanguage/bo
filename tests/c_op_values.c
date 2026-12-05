@@ -110,8 +110,8 @@ static void check_op_render(Machine *m) {
 
 static void check_default_wrappers(Machine *m) {
     static const struct { const char *name, *primitive; } wrappers[] = {
-        {"snapshot", "SNAPSHOT"}, {"depth", "DEPTH"}, {"clear", "CLEAR"}, {"lock", "LOCK"},
-        {"unlock", "UNLOCK"}, {"drop", "DROP"}, {"pick", "PICK"}, {"roll", "ROLL"},
+        {"snapshot", "SNAPSHOT"}, {"depth", "DEPTH"}, {"clear", "CLEAR"},
+        {"drop", "DROP"}, {"pick", "PICK"}, {"roll", "ROLL"},
         {"unit", "UNIT"},
         {"consl", "CONSL"}, {"consr", "CONSR"}, {"unconsl", "UNCONSL"},
         {"unconsr", "UNCONSR"}, {"type", "TYPE"}, {"ratio", "RATIO"},
@@ -302,7 +302,6 @@ static void check_selected_stack_invalidation(const char *directory, const char 
     assert(include_file(&m, default_path));
     static const char *const names[] = {
         "drop", "pick", "roll", "ifte", "+", "-", "*", "/", "//", "=",
-        "DROP", "PICK", "ROLL", "ADD", "SUB", "MUL", "DIV", "IDIV", "EQUAL", "IFTE",
     };
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         char source[128];
@@ -337,18 +336,7 @@ static void check_selected_stack_invalidation(const char *directory, const char 
     for (int i = 0; i < 3; i++)
         assert(val_equal(m.data->items[i], list_of1(from_num(i == 0 ? 1 : i == 1 ? 11 : 22))));
     m.data->len = 0;
-    run(&m, "(ifte) POP drop "
-            "(0 (IFTE) PUSH (1) (11) (22) () IFTE) (TEST-SELECT-PRIM-IFTE) PUSH "
-            "TEST-SELECT-PRIM-IFTE");
-    assert(m.data->len == 5 && as_num(m.data->items[4]) == 0);
-    assert(is_list(m.data->items[3]) && !as_list(m.data->items[3])->len);
-    m.data->len = 0;
-    run(&m, "(IFTE) POP drop (0 (ADD) PUSH 2 3 +) (TEST-SELECT-ADD) PUSH TEST-SELECT-ADD");
-    assert(m.data->len == 4 && as_num(m.data->items[0]) == 2 &&
-           as_num(m.data->items[1]) == 3 && is_list(m.data->items[2]) &&
-           !as_list(m.data->items[2])->len && as_num(m.data->items[3]) == 0);
-    m.data->len = 0;
-    run(&m, "(ADD) POP drop");
+    run(&m, "(ifte) POP drop");
 
     run(&m, "((pick) CLEAR 0 pick) (TEST-SELECT-CLR) PUSH (TEST-SELECT-CLR) () catch");
     assert(m.data->len == 2 && as_num(m.data->items[0]) == 0 && is_list(m.data->items[1]));
@@ -453,18 +441,6 @@ static void check_warmed_control_redefinition(Machine *m) {
     assert_compiled_op(m, "OPT-BRANCH");
     Code *code = direct_op_code(m, "OPT-BRANCH");
     for (int i = 0; i < code->n; i++) assert(code->instrs[i].kind != I_IFTE_GUARD);
-    run(m, "((IFTE) UNLOCK (99) (IFTE) PUSH) (OPT-BRANCH-TOGGLE) PUSH OPT-BRANCH");
-    assert(m->data->len == 5);
-    for (int i = 0; i < 3; i++) {
-        assert(is_list(m->data->items[i]) && as_list(m->data->items[i])->len == 1);
-        assert(as_num(as_list(m->data->items[i])->items[0]) == (i == 0 ? 1 : i == 1 ? 11 : 22));
-    }
-    assert(is_list(m->data->items[3]) && !as_list(m->data->items[3])->len);
-    assert(as_num(m->data->items[4]) == 99);
-    m->data->len = 0;
-    run(m, "(IFTE) POP drop (OPT-BRANCH-TOGGLE) POP drop OPT-BRANCH");
-    assert(m->data->len == 1 && as_num(m->data->items[0]) == 11);
-    m->data->len = 0;
 }
 
 static void check_warmed_wrapper_ifte(Machine *m) {
@@ -507,15 +483,7 @@ static void check_warmed_wrapper_ifte(Machine *m) {
     assert(val_equal(m->data->items[1], list_of1(from_num(11))));
     assert(val_equal(m->data->items[2], list_of1(from_num(22))));
     m->data->len = 0;
-    run(m, "(ifte) POP drop (WIFTE-TOGGLE) POP drop "
-           "((IFTE) UNLOCK (99) (IFTE) PUSH) (WIFTE-TOGGLE) PUSH WIFTE-CALL");
-    assert(m->data->len == 5 && as_num(m->data->items[4]) == 99);
-    assert(val_equal(m->data->items[0], list_of1(from_num(1))));
-    assert(val_equal(m->data->items[1], list_of1(from_num(11))));
-    assert(val_equal(m->data->items[2], list_of1(from_num(22))));
-    assert(is_list(m->data->items[3]) && !as_list(m->data->items[3])->len);
-    m->data->len = 0;
-    run(m, "(IFTE) POP drop (WIFTE-TOGGLE) POP drop WIFTE-CALL");
+    run(m, "(ifte) POP drop (WIFTE-TOGGLE) POP drop WIFTE-CALL");
     assert(m->data->len == 1 && as_num(m->data->items[0]) == 11);
     m->data->len = 0;
 
@@ -605,34 +573,6 @@ static void check_warmed_apply_selectors(Machine *m) {
         m->data->len = 0;
     }
     assert_compiled_op(m, "OPT-APPLY-HOT");
-    run(m, "((APPLY) UNLOCK (99) (APPLY) PUSH) (OPT-APPLY-TOGGLE) PUSH OPT-APPLY-HOT");
-    assert(m->data->len == 3 && val_equal(m->data->items[0], list_of1(from_num(7))));
-    assert(is_list(m->data->items[1]) && !as_list(m->data->items[1])->len);
-    assert(as_num(m->data->items[2]) == 99);
-    m->data->len = 0;
-    run(m, "(APPLY) POP drop (OPT-APPLY-TOGGLE) POP drop OPT-APPLY-HOT");
-    assert(m->data->len == 1 && as_num(m->data->items[0]) == 7);
-    m->data->len = 0;
-}
-
-static void check_warmed_primitive_redefinition(Machine *m) {
-    m->data->len = 0;
-    run(m, "() (OPT-TOGGLE) PUSH "
-           "(0 1 + drop OPT-TOGGLE \"x\" drop 7) (OPT-PRIM-CALL) PUSH");
-    for (int i = 0; i < 120; i++) {
-        run(m, "OPT-PRIM-CALL");
-        assert(m->data->len == 1 && as_num(m->data->items[0]) == 7);
-        m->data->len = 0;
-    }
-    assert_compiled_op(m, "OPT-PRIM-CALL");
-    run(m, "((DROP) UNLOCK (99) (DROP) PUSH) (OPT-TOGGLE) PUSH OPT-PRIM-CALL");
-    assert(m->data->len == 4 && val_equal(m->data->items[0], str_list("x")));
-    assert(is_list(m->data->items[1]) && !as_list(m->data->items[1])->len);
-    assert(as_num(m->data->items[2]) == 99 && as_num(m->data->items[3]) == 7);
-    m->data->len = 0;
-    run(m, "(DROP) POP drop (OPT-TOGGLE) POP drop OPT-PRIM-CALL");
-    assert(m->data->len == 1 && as_num(m->data->items[0]) == 7);
-    m->data->len = 0;
 }
 
 static void check_op_execution(Machine *m) {
@@ -664,27 +604,13 @@ static void check_op_execution(Machine *m) {
     Val unknown = from_op(as_list(str_list("NOT-DEFINED")));
     assert(val_equal(error->items[2], list_of1(list_of1(unknown))));
     m->data->len = 0;
-    run_ops(m, "((DROP) UNLOCK (99) (DROP) PUSH \"x\" drop 7) (TEST) PUSH TEST");
-    assert(m->data->len == 4 && val_equal(m->data->items[0], str_list("x")));
-    assert(is_list(m->data->items[1]) && !as_list(m->data->items[1])->len);
-    assert(as_num(m->data->items[2]) == 99 && as_num(m->data->items[3]) == 7);
+    run_ops(m, "((DROP) UNLOCK) () catch (DROP) LOCKED");
+    assert(m->data->len == 2 && as_num(m->data->items[1]) == 1);
+    error = as_list(m->data->items[0]);
+    assert(val_equal(error->items[0], wu("Permission-Error")));
+    assert(val_equal(error->items[1], wu("UNLOCK")));
     m->data->len = 0;
-    run_ops(m, "(DROP) POP drop");
-    assert(!m->data->len);
-    run_ops(m, "((PICK) UNLOCK (99) (PICK) PUSH 8 0 pick) (PICKCHECK) PUSH PICKCHECK");
-    assert(m->data->len == 4 && as_num(m->data->items[0]) == 8);
-    assert(as_num(m->data->items[1]) == 0);
-    assert(is_list(m->data->items[2]) && !as_list(m->data->items[2])->len);
-    assert(as_num(m->data->items[3]) == 99);
-    m->data->len = 0;
-    run_ops(m, "(PICK) POP drop");
-    run_ops(m, "((ROLL) UNLOCK (99) (ROLL) PUSH 8 0 roll) (ROLLCHECK) PUSH ROLLCHECK");
-    assert(m->data->len == 4 && as_num(m->data->items[0]) == 8);
-    assert(as_num(m->data->items[1]) == 0);
-    assert(is_list(m->data->items[2]) && !as_list(m->data->items[2])->len);
-    assert(as_num(m->data->items[3]) == 99);
-    m->data->len = 0;
-    run_ops(m, "(ROLL) POP drop (0 pick) () catch");
+    run_ops(m, "(0 pick) () catch");
     assert(m->data->len == 2 && as_num(m->data->items[0]) == 0);
     assert(val_equal(as_list(m->data->items[1])->items[0], wu("Stack-Error")));
     m->data->len = 0;
@@ -960,7 +886,6 @@ int main(int argc, char **argv) {
     check_op_execution(&m);
     check_error_locations(&m);
     check_warmed_redefinition(&m);
-    check_warmed_primitive_redefinition(&m);
     check_warmed_control_redefinition(&m);
     check_warmed_wrapper_ifte(&m);
     check_warmed_apply_selectors(&m);

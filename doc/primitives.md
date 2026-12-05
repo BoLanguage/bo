@@ -95,7 +95,7 @@ Kernel primitives are ops with plain uppercase names made of letters and digits 
 | Name | Type | Effect | Stack | Description |
 |---|---|---|---|---|
 | `CLEAR` | primitive | `D: (s --), S: (... --)` | `S` (named `s`) | On `S`, remove all values. |
-| `DELETE` | primitive | `D: (s --), S: (... --)` | `S` (named `s`) | On `S`, remove the stack itself, so that `EXISTS` reports 0 for it and its values are lost; pushing to it again creates it anew. The current stack, `ROOT`, a stack that a running `APPLY` returns to, and locked stacks, which include every primitive, cannot be deleted (`Permission-Error`); deleting an unlocked primitive's stack only discards its definitions, and the primitive remains. `CLEAR` only empties a stack, which then continues to exist. |
+| `DELETE` | primitive | `D: (s --), S: (... --)` | `S` (named `s`) | On `S`, remove the stack itself, so that `EXISTS` reports 0 for it and its values are lost; pushing to it again creates it anew. The current stack, `ROOT`, a stack that a running `APPLY` returns to, and locked stacks, which include every primitive, cannot be deleted (`Permission-Error`). `CLEAR` only empties a stack, which then continues to exist. |
 | `DEPTH` | primitive | `D: (s -- n), S: (... -- ...)` | `D`<->`S` (cross-stack) | Count the values on `S` and push the count onto `D`. The count is also 0 for an op that has no stack (`EXISTS` tells it apart from an empty one) and for a primitive, whose stack holds no values. |
 | `DROP` | primitive | `D: (s --), S: (A -- )` | `S` (named `s`) | On `S`, remove the top value. |
 | `EXISTS` | primitive | `D: (s -- 1\|0), S: ( -- )` | `D`<->`S` (cross-stack) | Report whether `S` exists, without creating it. |
@@ -108,7 +108,7 @@ Kernel primitives are ops with plain uppercase names made of letters and digits 
 | `ROLL` | primitive | `D: (s --), S: (.. An .. A0 n -- .. A0 An)` | `S` (named `s`) | On `S`, move the zero-based nth value to the top. |
 | `SNAPSHOT` | primitive | `D: (s -- L), S: (... -- ...)` | `D`<->`S` (cross-stack) | Copy the contents of `S` as a list onto `D`. |
 | `TOP` | primitive | `D: (s -- A), S: (A -- A)` | `D`<->`S` (cross-stack) | Copy the top value `A` from `S` onto `D`. |
-| `UNLOCK` | primitive | `D: (s --), S: ( -- )` | `S` (named `s`) | On `S`, remove mutation protection. Unlocking a stack that is not locked, such as the default stack, changes nothing. Unlocking a primitive's stack lets a definition shadow the primitive. |
+| `UNLOCK` | primitive | `D: (s --), S: ( -- )` | `S` (named `s`) | On `S`, remove mutation protection. Unlocking a stack that is not locked, such as the default stack, changes nothing. A primitive's stack stays locked for good (`Permission-Error`), so no definition can shadow a primitive; redefine its wrapper, such as `+` for `ADD`, instead. |
 
 #### Stream
 
@@ -137,7 +137,7 @@ Kernel primitives are ops with plain uppercase names made of letters and digits 
 
 ### Stacks
 
-Including `include/core.bo` installs ordinary, unlocked default-stack wrappers: for example, `drop` is `(() DROP)`, `+` is `(() ADD)`, and `parallel` is `(() PARALLEL)`. Wrapper comments and definitions are generated from `include/primitives.json` by `tools/generate_adapters.py`, which also validates the metadata against the C native registry; `--check` verifies that `include/core.bo` is current. Symbols (`+`, `-`, `=`, and so on) are wrappers defined directly from the kernel primitives, next to their spelled names (`add`, `sub`, `equal`). It contains wrappers only; higher-level predicates belong to focused library modules. `PUSH`, `POP`, `TOP`, and `EXISTS` have no default-stack wrappers because they transfer values between stacks or inspect arbitrary stack keys.
+Including `include/core.bo` installs ordinary, unlocked default-stack wrappers: for example, `drop` is `(() DROP)`, `+` is `(() ADD)`, and `parallel` is `(() PARALLEL)`. Wrapper comments and definitions are generated from `include/primitives.json` by `tools/generate_adapters.py`, which also validates the metadata against the C native registry; `--check` verifies that `include/core.bo` is current. Symbols (`+`, `-`, `=`, and so on) are wrappers defined directly from the kernel primitives, next to their spelled names (`add`, `sub`, `equal`). It contains wrappers only; higher-level predicates belong to focused library modules. `PUSH`, `POP`, `TOP`, `EXISTS` and `LOCKED` have no default-stack wrappers because they transfer values between stacks or inspect arbitrary stack keys, and neither do `DELETE`, `LOCK` and `UNLOCK`, which on the current stack could only fail or do nothing: name the stack instead, as in `(X) LOCK`.
 
 Every stack selector must be `()` or a unit containing an op; other values raise `Type-Error`. The selector `()` names the default (current) stack. `() POP` leaves its top value unchanged, `() TOP` duplicates it, and `() SNAPSHOT` and `() DEPTH` inspect the stack after consuming the selector. `TOP`, `SNAPSHOT`, and `DEPTH` can inspect locked named stacks without changing them. `EXISTS` returns `1` for the default stack and every native or previously created named stack, including an empty one; it does not create missing stacks.
 

@@ -160,16 +160,12 @@
 (() DROP) (drop) PUSH
 ;lexicon ( -- L ) Push the list `L` of the selectors of every op that has a stack, that is, every one for which `EXISTS` reports 1, primitives and emptied stacks included, ordered by name. Each selector is a unit containing the op, so it can be used as it is. Filter the list in Bo and map `CLEAR` or `DELETE` over what is left.
 (() LEXICON) (lexicon) PUSH
-;lock ( -- ) Protect against mutation: it then refuses `PUSH`, `POP`, `CLEAR`, `DELETE` and the like. Locking a locked stack changes nothing. The current stack, `ROOT` and a stack that a running `APPLY` returns to cannot be locked (`Permission-Error`).
-(() LOCK) (lock) PUSH
 ;pick ( .. An .. A0 n -- .. An .. A0 An ) Copy the zero-based nth value to the top.
 (() PICK) (pick) PUSH
 ;roll ( .. An .. A0 n -- .. A0 An ) Move the zero-based nth value to the top.
 (() ROLL) (roll) PUSH
 ;snapshot ( -- L ) Copy the contents as a list.
 (() SNAPSHOT) (snapshot) PUSH
-;unlock ( -- ) Remove mutation protection. Unlocking a stack that is not locked, such as the default stack, changes nothing. Unlocking a primitive's stack lets a definition shadow the primitive.
-(() UNLOCK) (unlock) PUSH
 
 ;----- Stream
 

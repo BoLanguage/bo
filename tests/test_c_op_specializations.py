@@ -28,17 +28,11 @@ class OperationSpecializations(unittest.TestCase):
     def test_specialized_execution_matches_generic(self):
         prefix = '"include/std.bo" () INCLUDE '
         cases = []
-        for op, primitive in (
-            ("drop", "DROP"), ("+", "ADD"), ("-", "SUB"), ("*", "MUL"),
-            ("/", "DIV"), ("//", "IDIV"), ("=", "EQUAL"), ("pick", "PICK"),
-            ("roll", "ROLL"),
-        ):
+        for op in ("drop", "+", "-", "*", "/", "//", "=", "pick", "roll"):
             operands = "4 0" if op in ("pick", "roll") else "4 2"
             cases.extend((
                 f"({operands} {op}) (CHECK) PUSH CHECK",
                 f"((99) ({op}) PUSH) (CHANGE) PUSH (CHANGE {operands} {op}) (CHECK) PUSH CHECK",
-                f"(({primitive}) UNLOCK (99) ({primitive}) PUSH) (CHANGE) PUSH "
-                f"(CHANGE {operands} {op}) (CHECK) PUSH CHECK",
             ))
         for source in (
             "(drop) () catch", "(1 +) () catch", '(1 "x" +) () catch',
@@ -59,8 +53,6 @@ class OperationSpecializations(unittest.TestCase):
             "(((1) (0) (1) ifte) (11) (22) ifte) (CHECK) PUSH CHECK",
             "((ifte) POP drop) (CHANGE) PUSH "
             "(CHANGE (1) (11) (22) ifte) (CHECK) PUSH (CHECK) () catch",
-            "((IFTE) UNLOCK (99) (IFTE) PUSH) (CHANGE) PUSH "
-            "(CHANGE (1) (11) (22) ifte) (CHECK) PUSH CHECK",
             "((1) (11) (22) () IFTE) (CHECK) PUSH CHECK",
         ):
             cases.append(source)

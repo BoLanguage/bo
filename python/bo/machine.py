@@ -828,6 +828,9 @@ class Machine:
         self.locked.add(self._selected)
 
     def n_unlock(self):
+        if self._selected in self.op_natives:
+            # primitives are permanently locked: nothing may shadow them
+            raise BoError("Permission-Error", [self._selector])
         if self._selected is not None:
             self.locked.discard(self._selected)
             self._locked_by.pop(self._selected, None)

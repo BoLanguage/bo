@@ -1,6 +1,6 @@
 # The language
 
-Bo is a concatenative, postfix, stack-based language. Its small value model keeps code and data in the same representation: numbers and lists are values, and ops (short for operators) name stacks whose current contents determine their behavior. Anything expressible in Bo is intended to be defined in Bo rather than added as a kernel primitive.
+Bo is a concatenative, postfix, stack-based language. Its small value model keeps code and data in the same representation: numbers and lists are values, and ops (short for operators) name stacks whose current contents determine their behavior. 
 
 Numbers are IEEE-754 doubles. Integral values are exact up to 2^53; `1` and `1.0` are equal. Arithmetic does not produce NaNs or infinities.
 
@@ -40,7 +40,7 @@ X                   ; executes the top of X, leaving the definition on X
 (X) APPLY           ; pops the top of X and executes it on X: X now holds 1 2 3
 (X) () APPLY        ; executes the list (this in turn executes X); same as: (X) apply
 ```
-Here's how an op executes: the top of its named stack is looked up and, if it is a list, executed as a program; a number is pushed. If the stack is empty, the kernel's native primitive with that name is called when one exists; otherwise execution raises `Existence-Error`.
+An op executes by looking up the top of its named stack and, if it is a list, executed as a program; a number is pushed. If the stack is empty, the kernel's native primitive with that name is called when one exists; otherwise execution raises `Existence-Error`.
 
 `APPLY` and `apply` execute a list by processing its elements by the same rule. Thus `(1 2 +) apply` leaves `3` after loading `std.bo`, whereas `(1 2 +)` alone pushes a list. An op can be kept as data inside a list: `(OP)` contains the op `OP`, while `"OP"` contains two numbers.
 
@@ -55,29 +55,17 @@ The default stack is the *current stack*, the one `()` selects: `ROOT` at top le
 
 `IFTE`, `LOOP`, `CATCH`, `CALL` and `INCLUDE` on a named stack do the same, and `L S @` runs a list at a stack in one op. Calling an op does not change the current stack; when the programs end or an error unwinds them, the previous stack is current again. See [evaluation](evaluation.md) for the details, loading files at a stack, and idioms.
 
-Definitions live on named stacks: `(1 +) (SUCC) PUSH` defines `SUCC`, and `(SUCC) POP drop` restores any previous definition after loading `std.bo`. References resolve at execution time, so recursive definitions and redefinition work naturally. The kernel starts with its primitives only: uppercase ops such as `ADD`, `DROP` and `PARALLEL`, each acting on a selected stack. `include/core.bo` installs the lowercase default-stack wrappers as ordinary, unlocked definitions, for example `(drop) POP` returns `(() DROP)`. Every primitive's wrapper is its lowercase spelling, and primitives with a natural symbol also get the symbol (`(add) POP` and `(+) POP` both return `(() ADD)`); every wrapper is defined directly from its primitive, so it costs no second forwarding dispatch. All of them may be overridden or removed just like other definitions. Primitives keep acting on a selected stack, except for the transfer primitives `PUSH`, `POP`, `TOP`, `SNAPSHOT` and `DEPTH`, which exchange values with the default stack.
+Definitions live on named stacks: `(1 +) (succ) PUSH` defines `succ`, and `(succ) POP` restores any previous definition. References resolve at execution time, so recursive definitions and redefinition work naturally. The kernel starts with its primitives only: uppercase ops such as `ADD`, `DROP` and `PARALLEL`, each acting on a selected stack. `include/core.bo` installs the lowercase default-stack wrappers as ordinary, unlocked definitions, for example `(drop) POP` returns `(() DROP)`. A primitive's wrapper is its lowercase spelling, and primitives with a natural symbol also get the symbol (`(add) POP` and `(+) POP` both return `(() ADD)`); every wrapper is defined directly from its primitive, so it costs no second forwarding dispatch. All of them may be overridden or removed like other definitions, unlike the primitives, whose stacks are locked for good. Primitives keep acting on a selected stack, except for the transfer primitives `PUSH`, `POP`, `TOP`, `SNAPSHOT` and `DEPTH`, which exchange values with the default stack.
 
-A stack can hold data as well as definitions, and `PUSH` stores exactly what it is given: `5 (X) PUSH` stores the number `5`, whereas `(5) (Y) PUSH` stores the list `(5)`. Calling either op leaves `5` on the default stack (a number is pushed, a list is run), but they are different values: `(X) TOP` copies `5` and `(Y) TOP` copies `(5)`. Calling an op evaluates its top, and a number evaluates to itself, just as `5` and `(5) apply` give the same result on the default stack. Use a list for a definition and a number for a variable or a counter. A constant meant as a definition, such as `(3.14) (pi) PUSH`, is better stored as a list: tools and code that read definitions with `TOP` can compose it (`(pi) TOP (2 *) append`), and it can later become a computation (`(355 113 /)`) without changing what `TOP` returns. A value updated with `POP`/`PUSH` or `@` is better left bare. To keep a list as data without running it when the op is called, wrap it once more (`((1 2 3)) (data) PUSH`).
+A stack can hold data as well as definitions, and `PUSH` stores exactly what it is given: `5 (X) PUSH` stores the number `5`, `(5) (Y) PUSH` the list `(5)`. Calling an op evaluates its top, and a number evaluates to itself, so both ops leave `5` (as `5` and `(5) apply` do), but `(X) TOP` copies `5` and `(Y) TOP` copies `(5)`. Use a number for a variable or a counter (a value updated with `POP`/`PUSH` or `@`), and a list for a definition, including a constant such as `(3.14) (pi) PUSH`: code that reads it with `TOP` can extend it (`(pi) TOP (2 *) append`), and it can later become a computation (`(355 113 /)`) without changing what `TOP` returns. To keep a list as data without running it when the op is called, wrap it once more (`((1 2 3)) (data) PUSH`).
 
-A named stack comes into existence when something is pushed to it or it is selected by a primitive. `EXISTS` reports whether it does: `(X) EXISTS` is 0 for a stack never used and 1 for `ROOT` and the stack of every primitive. `CLEAR` only empties a stack, which continues to exist (as the default stack does, empty or not), while `DELETE` removes it: `10 (X) PUSH (X) DELETE (X) EXISTS` leaves 0, and pushing to `X` again creates it anew. The default stack `()`, `ROOT`, the stacks of running contexts and locked stacks, which include every primitive's, cannot be deleted (`Permission-Error`). Deleting a primitive's stack after unlocking it only discards the definitions on it: the primitive remains and `EXISTS` stays 1. `DEPTH` is 0 for a stack that holds nothing, whether it is empty or does not exist, so only `EXISTS` tells them apart. `LOCKED` reports whether a stack is locked (every primitive's is, and `LOCK` locks any other; the default stack and a missing stack are not, and `() LOCK` raises `Permission-Error`), and is likewise 0 for a missing stack. `LEXICON` lists every op that has a stack, in order of name, so `DELETE` and `CLEAR` can be mapped over a selection of them. For example, the following delete all unlocked stacks whose name/selector starts with `puzzle.`:
-
-```bo
-lexicon
-        (apply name "puzzle." startswith)
-    filter
-        (apply LOCKED 0 =)
-    filter
-    (apply DELETE)
-foreach
-```
-
-`PARALLEL` runs one quotation per input item in isolated worker processes and collects final worker stacks in input order; `include/core.bo` defines its default-stack wrapper `parallel`. See [primitives](primitives.md#execution-and-control) for its contract.
+A named stack comes into existence when something is pushed to it or it is selected by a primitive. `EXISTS` reports whether it does: `(X) EXISTS` is 0 for a stack never used and 1 for `ROOT` and the stack of every primitive. `CLEAR` only empties a stack, which continues to exist (as the default stack does, empty or not), while `DELETE` removes it: `10 (X) PUSH (X) DELETE (X) EXISTS` leaves 0, and pushing to `X` again creates it anew. The default stack `()`, `ROOT`, the stacks of running contexts and locked stacks, which include every primitive's, cannot be deleted (`Permission-Error`). `DEPTH` is 0 for a stack that holds nothing, whether it is empty or does not exist, so only `EXISTS` tells them apart. `LOCKED` reports whether a stack is locked: every primitive's is, for good (`UNLOCK` raises `Permission-Error`), and `LOCK` locks any other; the default stack and a missing stack are not, and `() LOCK` raises `Permission-Error`. `LEXICON` lists every op that has a stack, in order of name, so for instance `DELETE` or `CLEAR` can be mapped over a selection of them. 
 
 ## Ops as data
 
 ### Stack selectors
 
-The default stack is denoted/referred to as `()`. A named stack selector is a unit containing an op: `(SUCC)` refers to the stack that the op `SUCC` runs. Other values, including `"SUCC"`, `(7)`, `((SUCC))` and `(a b)`, are not valid stack selectors and raise `Type-Error`. `isselector` tests this complete stack-key form: it returns true for `()` and for a unit containing an op.
+The default stack is `()`. A named stack selector is a unit containing an op: `(succ)` refers to the stack that the op `succ` runs. Other values, including `"succ"`, `(7)`, `((succ))` and `(a b)`, are not valid stack selectors and raise `Type-Error`. `isselector` tests this complete stack-key form: it returns true for `()` and for a unit containing an op.
 
 List manipulation operations like `unconsl` and `unconsr` return the removed element as a unit; `consl` and `consr` insert the element of a unit. For example, `(OP 2) unconsl` gives `(2) (OP)`, and `consl` reconstructs the original list. This permits processing an op without executing it.
 
@@ -97,7 +85,7 @@ Bo has one shared namespace of ops for the definitions that a program makes publ
 
 - **Library ops** are lowercase (`dup`, `map`, `emit`) and act on the default stack. Symbolic names (`+`, `<=`, `//`) are lowercase-style wrappers too.
 
-- **Your own stacks and ops** can be named anything, but should preferably be lowercase or Capitalized (camelCase, PascalCase, snake_case and kebab-case are all fine) to visually distinguish them from primitives and kernel stacks. Primitives are locked, so pushing a definition onto a stack named like one (for example `(DROP) PUSH` or `(REDUCE) PUSH`) raises `Permission-Error`, unless you first unlock it on purpose: after `(DROP) UNLOCK`, a definition shadows the primitive, and popping it restores the primitive.
+- **User stacks and ops** can be named anything, but should preferably be lowercase or Capitalized (camelCase, PascalCase, snake_case and kebab-case are all fine) to visually distinguish them from primitives and kernel stacks. Primitives are locked for good: `(DROP) PUSH` and `(DROP) UNLOCK` raise `Permission-Error`, since a definition that shadowed a primitive could no longer reach it (were `(+) (ADD) PUSH` allowed, `1 2 +` would call itself forever). To change what `drop` or `+` does, redefine the wrapper.
 
 - **Private ops** start with two underscores (`__mapacc`). In a source file they belong to that file alone and cannot be reached from anywhere else; the library reference omits them.
 
@@ -124,7 +112,7 @@ The owner travels with the op, so private ops keep working wherever the code tha
 
 - Loading a file again with `include` or `() INCLUDE` first discards its private ops (see [loading a file again](#loading-a-file-again)). `require` loads a file only once, but a file whose load ended in an error is not counted as loaded, so `require` runs it again after a fix.
 
-- Public libraries must not define ops that start with `__`.
+- Libraries cannot define public ops that start with `__`.
 
 ## Loading a file again
 
