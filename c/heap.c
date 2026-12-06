@@ -185,6 +185,15 @@ static void mark_stack(Stack *s) {
     for (size_t i = 0; i < s->len; i++) mark_val(s->items[i]);
 }
 
+static TraceFrame *code_traces(Code *c) {
+    return (TraceFrame *)&c->instrs[c->n + 1];
+}
+
+static size_t code_size(Code *c) {
+    return sizeof(Code) + ((size_t)c->n + 1) * sizeof(Instr) +
+           (size_t)c->trace_count * sizeof(TraceFrame);
+}
+
 /* Called only at the interpreter's safe point, so every live value is reachable from
    the data stack, the named stacks, the control stack or the explicit root vector. */
 void gc_collect(Machine *m) {
@@ -202,6 +211,17 @@ void gc_collect(Machine *m) {
     while (work_n) {
         List *l = work[--work_n];
         for (uint32_t i = 0; i < l->len; i++) mark_val(l->items[i]);
+        for (Code *c = l->code; c; c = c->prev) {
+            if (c != l->code && !c->keep) continue;
+            TraceFrame *traces = code_traces(c);
+            for (int i = 0; i < c->trace_count; i++) {
+                mark_val(traces[i].program);
+                mark_val(traces[i].name);
+            }
+            for (int i = 0; i < c->n; i++)
+                if (c->instrs[i].kind == I_INLINE_GUARD)
+                    mark_val(c->instrs[i].expected);
+        }
     }
     size_t live = 0;
     List **link = &all_lists;
@@ -217,7 +237,9 @@ void gc_collect(Machine *m) {
                     if (o->keep) { o->keep = 0; cp = &o->prev; }
                     else { *cp = o->prev; free(o); }
                 }
-                for (Code *c = l->code; c; c = c->prev) live += sizeof(Code) + (size_t)c->n * sizeof(Instr);
+                for (Code *c = l->code; c; c = c->prev) {
+                    live += code_size(c);
+                }
             }
             link = &l->next;
         } else {

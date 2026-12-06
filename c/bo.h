@@ -124,22 +124,31 @@ enum { H_COLD, H_PUSH, H_NOP, H_JMP, H_BR, H_DROP, H_ADD, H_SUB, H_MUL, H_EQ, H_
        H_PADD, H_PSUB, H_PMUL, H_PDIV, H_PIDIV, H_PEQ, H_PDROP, H_PPICK, H_PROLL,
        H_COUNT };
 
-enum { I_PUSH, I_SITE, I_SPECIALIZED, I_IFTE_GUARD, I_JMP, I_BR, I_LOOP_GUARD, I_BRL, I_END };
+enum {
+    I_PUSH, I_SITE, I_SPECIALIZED, I_IFTE_GUARD, I_INLINE_GUARD,
+    I_JMP, I_BR, I_LOOP_GUARD, I_BRL, I_END
+};
 typedef struct {
     int kind;
     int hot; /* H_* specialized operation, or H_COLD when it must use ordinary dispatch */
     Stack *st;
-    Val v;
+    Val v, expected; /* I_INLINE_GUARD: captured definition; v remains the op name */
     int a, b; /* I_JMP: target; I_BR, I_BRL: target when false, resume point after the structure;
                  I_IFTE_GUARD, I_LOOP_GUARD: source index, resume point after the structure;
                  specialized PICK/ROLL: k + 1 when literal k is folded */
     int tail; /* nothing runs after this call, so the frame is released before it */
     int src;  /* the index of the list item this instruction comes from (a structure inlined from
                  a deeper list counts as the item of the outermost list that holds it) */
+    int trace, trace_src; /* logical frame path and completed item count for compiled nested code */
 } Instr;
+typedef struct {
+    Val program, name;
+    int parent, parent_src, tail;
+} TraceFrame;
 struct Code {
     int n;
-    uint8_t keep;
+    int trace_count;
+    uint8_t keep, inline_enabled;
     uint64_t epoch;
     Code *prev; /* older versions, kept while a frame may still be running them */
     Instr instrs[];
@@ -148,7 +157,7 @@ struct Code {
 enum { FR_CODE, FR_BRANCH, FR_CATCH, FR_CALL, FR_END, FR_LAMBDA, FR_LOOP, FR_CONTEXT
 };
 /* st: FR_CONTEXT, the stack that becomes current again when the frame ends or is unwound */
-typedef struct { int kind; size_t idx; Code *code; Val a, b; Stack *st; } Frame;
+typedef struct { int kind; size_t idx, pc; Code *code; Val a, b; Stack *st; int pc_valid; } Frame;
 
 typedef struct { FILE *f; int binary; } Stream;
 

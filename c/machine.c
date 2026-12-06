@@ -11,6 +11,40 @@
 static double bo_h_div(double x, double y);
 static double bo_h_idiv(double x, double y);
 
+typedef struct {
+    uint64_t inline_sites, expanded_items, guard_hits, guard_fallbacks;
+    uint64_t code_builds, code_rebuilds;
+} InlineStats;
+
+static InlineStats inline_stats;
+static int inline_stats_enabled, inline_stats_exit_registered;
+
+static void report_inline_stats(void) {
+    if (!inline_stats_enabled) return;
+    fprintf(stderr,
+            "BO_INLINE_STATS inline_sites=%llu expanded_items=%llu guard_hits=%llu "
+            "guard_fallbacks=%llu code_builds=%llu code_rebuilds=%llu\n",
+            (unsigned long long)inline_stats.inline_sites,
+            (unsigned long long)inline_stats.expanded_items,
+            (unsigned long long)inline_stats.guard_hits,
+            (unsigned long long)inline_stats.guard_fallbacks,
+            (unsigned long long)inline_stats.code_builds,
+            (unsigned long long)inline_stats.code_rebuilds);
+}
+
+static void enable_inline_stats(void) {
+    const char *value = getenv("BO_INLINE_STATS");
+    if (!value || !*value || !strcmp(value, "0")) return;
+    inline_stats_enabled = 1;
+    if (!inline_stats_exit_registered) {
+        inline_stats_exit_registered = 1;
+        if (atexit(report_inline_stats)) {
+            inline_stats_enabled = 0;
+            fprintf(stderr, "Unable to register BO_INLINE_STATS report\n");
+        }
+    }
+}
+
 static Val op_unit(const char *name) { return list_of1(from_op(as_list(str_list(name)))); }
 
 static int bo_err(Machine *m, const char *kind, const char *where, Val data) {
@@ -103,7 +137,7 @@ static int stack_is_private(const Stack *s) {
 
 /* ------------------------------------------------------------------ compiled code */
 
-static Code *build_code(Machine *m, List *l);
+static Code *build_code(Machine *m, List *l, int inline_enabled);
 
 /* ------------------------------------------------------------------ control stack */
 
@@ -115,9 +149,11 @@ static Frame *frame_push(Machine *m, int kind) {
     Frame *f = &m->ctl[m->ctl_len++];
     f->kind = kind;
     f->idx = 0;
+    f->pc = 0;
     f->code = NULL;
     f->a = f->b = 0;
     f->st = NULL;
+    f->pc_valid = 0;
     return f;
 }
 
@@ -130,18 +166,30 @@ static inline void trim(Machine *m) {
     }
 }
 
-static Frame *push_code(Machine *m, Val lst) {
+static Frame *push_code_with_inlining(Machine *m, Val lst, int inline_enabled) {
     List *l = as_list(lst);
     if (!l->len) return NULL;
-    if (!l->code || l->code->epoch != m->epoch) {
+    int use_inliner = inline_enabled && m->optimize_instrs && !m->stepping &&
+                      !m->step_cold && !m->handling;
+    int rebuild = !l->code || l->code->epoch != m->epoch ||
+                  (use_inliner && !l->code->inline_enabled);
+    if (rebuild) {
+        if (inline_stats_enabled) {
+            if (l->code) inline_stats.code_rebuilds++;
+            else inline_stats.code_builds++;
+        }
         Code *old = l->code;
-        l->code = build_code(m, l);
+        l->code = build_code(m, l, use_inliner);
         l->code->prev = old;
     }
     Frame *f = frame_push(m, FR_CODE);
     f->code = l->code;
     f->a = lst;
     return f;
+}
+
+static Frame *push_code(Machine *m, Val lst) {
+    return push_code_with_inlining(m, lst, 0);
 }
 
 /* execute a stack element: a list is unwrapped into the program, a number is pushed */
@@ -771,7 +819,18 @@ static int hot_of(const Instr *ins) {
     return H_COLD;
 }
 
-typedef struct { Instr *instrs; int n, cap, src; } Cb;
+#define INLINE_MAX_OPS 4000
+#define INLINE_MAX_DEPTH 6
+#define INLINE_DEF_MAX_ITEMS 32
+#define INLINE_TOTAL_MAX_ITEMS 256
+
+typedef struct {
+    Instr *instrs;
+    TraceFrame *traces;
+    int n, cap, src, trace_count, trace_cap, trace, trace_src;
+    Val active_defs[INLINE_MAX_DEPTH + 2];
+    int active_count, inline_items, inline_enabled;
+} Cb;
 
 static int cb_emit(Cb *b, Instr ins) {
     if (b->n == b->cap) {
@@ -779,12 +838,20 @@ static int cb_emit(Cb *b, Instr ins) {
         b->instrs = realloc(b->instrs, (size_t)b->cap * sizeof(Instr));
     }
     ins.src = b->src;
+    ins.trace = b->trace;
+    ins.trace_src = b->trace_src;
     b->instrs[b->n] = ins;
     return b->n++;
 }
 
-#define INLINE_MAX_OPS 4000
-#define INLINE_MAX_DEPTH 6
+static int cb_trace(Cb *b, TraceFrame trace) {
+    if (b->trace_count == b->trace_cap) {
+        b->trace_cap = b->trace_cap ? b->trace_cap * 2 : 16;
+        b->traces = realloc(b->traces, (size_t)b->trace_cap * sizeof(TraceFrame));
+    }
+    b->traces[b->trace_count] = trace;
+    return b->trace_count++;
+}
 
 static int pushed_list(Cb *b, int i) { return b->instrs[i].kind == I_PUSH && is_list(b->instrs[i].v); }
 
@@ -858,6 +925,39 @@ static int primitive_specialization(const Stack *st) {
     return e < 0 ? H_COLD : primitive_specializations[e].hot;
 }
 
+static int active_definition(Cb *b, Val definition) {
+    for (int i = 0; i < b->active_count; i++)
+        if (b->active_defs[i] == definition) return 1;
+    return 0;
+}
+
+static int inline_definition_safe(Machine *m, Val definition, Val *path, int path_len) {
+    for (int i = 0; i < path_len; i++)
+        if (path[i] == definition) return 1;
+    if (!is_list(definition) || path_len >= INLINE_MAX_DEPTH + 1) return 0;
+    List *body = as_list(definition);
+    if (body->len > INLINE_DEF_MAX_ITEMS) return 0;
+    path[path_len++] = definition;
+    for (uint32_t i = 0; i < body->len; i++) {
+        Val item = body->items[i];
+        if (is_list(item)) {
+            if (as_list(item)->len) return 0;
+            continue;
+        }
+        if (!is_op(item)) continue;
+        Stack *st = stack_lookup(m, list_of1(item), 0);
+        if (!st) return 0;
+        if (st->native) {
+            if (primitive_entry(st) < 0) return 0;
+            continue;
+        }
+        if (!st->len || !is_list(st->items[st->len - 1])) return 0;
+        if (!inline_definition_safe(m, st->items[st->len - 1], path, path_len))
+            return 0;
+    }
+    return 1;
+}
+
 static int fold_literal_site(Machine *m, Cb *b, Stack *st, Val name,
                              int fence, int can) {
     int literal = b->n - 1;
@@ -912,11 +1012,20 @@ static int literal_operands(Cb *b, List *l, uint32_t i, int fence, int k, int se
     return !sel || as_list(b->instrs[n - 1].v)->len == 0;
 }
 
-/* Inline literal default-stack branches and recognize direct kernel wrappers and primitives. */
-static void compile_list(Machine *m, Cb *b, List *l, int depth) {
+/* Inline literal default-stack branches, guarded small definitions, and known primitives. */
+static void compile_list(Machine *m, Cb *b, List *l, int depth, int trace_tail,
+                         Val trace_name) {
+    int saved_trace = b->trace, saved_trace_src = b->trace_src;
+    if (depth > 0) {
+        b->trace = cb_trace(b, (TraceFrame){
+            .program = from_list(l), .name = trace_name, .parent = b->trace,
+            .parent_src = b->trace_src, .tail = trace_tail
+        });
+    }
     int fence = b->n; /* instructions before this index belong to an enclosing structure */
     int can = m->optimize_instrs && depth < INLINE_MAX_DEPTH;
     for (uint32_t i = 0; i < l->len; i++) {
+        b->trace_src = (int)i + 1;
         if (depth == 0) b->src = (int)i;
         Val v = l->items[i];
         if (is_op(v)) {
@@ -933,12 +1042,13 @@ static void compile_list(Machine *m, Cb *b, List *l, int depth) {
                 b->n = first;
                 int guard = ifte_p ? -1 : cb_emit(b, (Instr){.kind = I_IFTE_GUARD, .st = st,
                                                           .v = from_list(l), .a = (int)i});
-                compile_list(m, b, as_list(c), depth + 1);
+                int tail = i + 1 == l->len;
+                compile_list(m, b, as_list(c), depth + 1, tail, 0);
                 int br = cb_emit(b, (Instr){.kind = I_BR});
-                compile_list(m, b, as_list(t), depth + 1);
+                compile_list(m, b, as_list(t), depth + 1, tail, 0);
                 int jmp = cb_emit(b, (Instr){.kind = I_JMP});
                 b->instrs[br].a = b->n;
-                compile_list(m, b, as_list(e), depth + 1);
+                compile_list(m, b, as_list(e), depth + 1, tail, 0);
                 b->instrs[jmp].a = b->instrs[br].b = b->n;
                 if (guard >= 0) b->instrs[guard].b = b->n;
                 fence = b->n;
@@ -955,9 +1065,10 @@ static void compile_list(Machine *m, Cb *b, List *l, int depth) {
                 int guard = loop_p ? -1 : cb_emit(b, (Instr){.kind = I_LOOP_GUARD, .st = st,
                                                           .v = from_list(l), .a = (int)i});
                 int top = b->n;
-                compile_list(m, b, as_list(c), depth + 1);
+                int tail = i + 1 == l->len;
+                compile_list(m, b, as_list(c), depth + 1, tail, 0);
                 int br = cb_emit(b, (Instr){.kind = I_BRL});
-                compile_list(m, b, as_list(body), depth + 1);
+                compile_list(m, b, as_list(body), depth + 1, tail, 0);
                 cb_emit(b, (Instr){.kind = I_JMP, .a = top});
                 b->instrs[br].a = b->instrs[br].b = b->n;
                 if (guard >= 0) b->instrs[guard].b = b->n;
@@ -966,11 +1077,37 @@ static void compile_list(Machine *m, Cb *b, List *l, int depth) {
             }
             if (fold_literal_site(m, b, st, v, fence, can)) continue;
             if (fuse_primitive_site(m, b, st, v, fence, can)) continue;
+            Val definition = st && st->len ? st->items[st->len - 1] : 0;
+            if (can && b->inline_enabled && !m->step_cold && !m->handling &&
+                depth < INLINE_MAX_DEPTH &&
+                is_list(definition) && !active_definition(b, definition) &&
+                wrapper_specialization(m, st, v) == H_COLD &&
+                b->inline_items + as_list(definition)->len <= INLINE_TOTAL_MAX_ITEMS) {
+                Val path[INLINE_MAX_DEPTH + 1];
+                memcpy(path, b->active_defs, (size_t)b->active_count * sizeof(Val));
+                if (inline_definition_safe(m, definition, path, b->active_count)) {
+                    if (inline_stats_enabled) {
+                        inline_stats.inline_sites++;
+                        inline_stats.expanded_items += as_list(definition)->len;
+                    }
+                    int guard = cb_emit(b, (Instr){.kind = I_INLINE_GUARD, .st = st,
+                                                   .v = v, .expected = definition});
+                    b->inline_items += as_list(definition)->len;
+                    b->active_defs[b->active_count++] = definition;
+                    compile_list(m, b, as_list(definition), depth + 1, 0, v);
+                    b->active_count--;
+                    b->instrs[guard].b = b->n;
+                    fence = b->n;
+                    continue;
+                }
+            }
             cb_emit(b, (Instr){.kind = I_SITE, .st = st, .v = v});
             continue;
         }
         cb_emit(b, (Instr){.kind = I_PUSH, .v = v});
     }
+    b->trace = saved_trace;
+    b->trace_src = saved_trace_src;
 }
 
 /* nothing runs after instruction i in this code, following the forward jumps that end a branch */
@@ -980,21 +1117,34 @@ static int is_tail(Code *c, int i) {
     return j >= c->n;
 }
 
-static Code *build_code(Machine *m, List *l) {
-    Cb b = {0};
-    compile_list(m, &b, l, 0);
-    size_t bytes = sizeof(Code) + ((size_t)b.n + 1) * sizeof(Instr); /* one spare instruction: the end sentinel */
+static Code *build_code(Machine *m, List *l, int inline_enabled) {
+    Cb b = {.trace = -1, .active_count = 1, .inline_enabled = inline_enabled};
+    b.active_defs[0] = from_list(l);
+    compile_list(m, &b, l, 0, 0, 0);
+    size_t instr_bytes = ((size_t)b.n + 1) * sizeof(Instr); /* one spare instruction: the end sentinel */
+    size_t trace_bytes = (size_t)b.trace_count * sizeof(TraceFrame);
+    size_t bytes = sizeof(Code) + instr_bytes + trace_bytes;
     Code *c = malloc(bytes);
     heap_alloc += bytes;
     memcpy(c->instrs, b.instrs, (size_t)b.n * sizeof(Instr));
     free(b.instrs);
+    c->trace_count = b.trace_count;
+    if (trace_bytes)
+        memcpy((TraceFrame *)&c->instrs[b.n + 1], b.traces, trace_bytes);
+    free(b.traces);
     c->instrs[b.n] = (Instr){.kind = I_END};
     c->n = b.n;
     c->keep = 0;
+    c->inline_enabled = !!inline_enabled;
     c->prev = NULL;
     c->epoch = m->epoch;
     for (int i = 0; i < c->n; i++) {
         Instr *ins = &c->instrs[i];
+        if (ins->kind == I_INLINE_GUARD) {
+            int last = ins->b > i + 1 ? ins->b - 1 : i;
+            ins->tail = is_tail(c, last);
+            continue;
+        }
         if (ins->kind == I_SPECIALIZED) {
             ins->tail = is_tail(c, i);
             continue;
@@ -1029,7 +1179,7 @@ static int site_slow(Machine *m, Instr *ins) {
         Val top = s->items[s->len - 1];
         if (is_list(top)) {
             trim(m);
-            Frame *f = push_code(m, top);
+            Frame *f = push_code_with_inlining(m, top, 1);
             if (f) f->b = ins->v; /* the frame remembers the op that called it, for the backtrace */
         } else {
             data_push(m, top);
@@ -1069,6 +1219,7 @@ static inline int step_gate(Machine *m, Frame *f, size_t i, Instr *ins) {
 }
 
 static void run_loop(Machine *m) {
+    const int collect_inline_stats = inline_stats_enabled;
     while (m->ctl_len > m->base) {
         if (heap_alloc > heap_gc_at) gc_collect(m);
         Frame *f = &m->ctl[m->ctl_len - 1];
@@ -1200,10 +1351,34 @@ static void run_loop(Machine *m) {
                 }
                 if (i >= n) { m->ctl_len--; goto next; }
                 ins = &c->instrs[i];
+                f->pc = i;
+                f->pc_valid = 1;
                 switch (ins->kind) {
                 case I_PUSH:
                     if (step_gate(m, f, i, ins)) return;
                     spush(d, ins->v); i++; continue;
+                case I_INLINE_GUARD: {
+                    if (step_gate(m, f, i, ins)) return;
+                    if (m->optimize_instrs && !m->stepping && !m->step_cold && !m->handling &&
+                        ins->st && ins->st->exists && ins->st->len &&
+                        ins->st->items[ins->st->len - 1] == ins->expected) {
+                        if (collect_inline_stats) inline_stats.guard_hits++;
+                        i++;
+                        continue;
+                    }
+                    if (collect_inline_stats) inline_stats.guard_fallbacks++;
+                    size_t depth = m->ctl_len;
+                    f->idx = (size_t)ins->b;
+                    Instr site = *ins;
+                    site.st = NULL;
+                    rc = site_slow(m, &site);
+                    if (rc) goto done;
+                    if (m->paused) return;
+                    if (ins->tail || m->ctl_len != depth || m->data != d) goto next;
+                    i = (size_t)ins->b;
+                    stale = c->epoch != m->epoch || d->invalidates_code;
+                    continue;
+                }
                 case I_IFTE_GUARD:
                     if (is_default_wrapper(m, ins->st, as_list(ins->v)->items[ins->a],
                                            "ifte", "IFTE")) { i++; continue; }
@@ -1336,67 +1511,23 @@ void machine_run(Machine *m, Val lst) {
     m->base = saved;
 }
 
-/* The elements written on one source line run as one program, so that a literal
-   ( cond ) ( body ) loop or ( c ) ( t ) ( e ) IFTE on that line is compiled to jumps. List
-   literals written on lines of their own (the vertical style) join the program of the op
-   that follows them. Errors report the line of the first form that is not a list literal. */
-static int is_literal(Forms *forms, size_t i) {
-    List *l = as_list(forms->f[i].list);
-    return l->len == 1 && is_list(l->items[0]);
-}
-
 static void run_forms(Machine *m, Forms *forms, const char *source) {
     const char *saved_src = m->source;
     int saved_line = m->line;
     m->source = source;
     size_t root_mark = m->nroots;
-    size_t ngroups = 0;
-    size_t *start = malloc((forms->n + 1) * sizeof(size_t));
-    int only_literals = 0; /* every form of the group so far is a list literal */
     for (size_t i = 0; i < forms->n; i++) {
-        int lit = is_literal(forms, i);
-        if (m->optimize_instrs && i && (forms->f[i].line == forms->f[i - 1].line ||
-                            (only_literals && is_literal(forms, i - 1)))) {
-            only_literals = only_literals && lit;
-            continue;
-        }
-        only_literals = lit;
-        start[ngroups++] = i;
-    }
-    start[ngroups] = forms->n;
-    Val *groups = malloc((ngroups + 1) * sizeof(Val));
-    for (size_t g = 0; g < ngroups; g++) {
-        size_t lo = start[g], hi = start[g + 1];
-        if (hi == lo + 1) {
-            groups[g] = forms->f[lo].list;
-        } else {
-            size_t total = 0;
-            for (size_t i = lo; i < hi; i++) total += as_list(forms->f[i].list)->len;
-            Val *items = malloc(total * sizeof(Val));
-            size_t k = 0;
-            for (size_t i = lo; i < hi; i++) {
-                List *l = as_list(forms->f[i].list);
-                memcpy(items + k, l->items, l->len * sizeof(Val));
-                k += l->len;
-            }
-            groups[g] = list_from(items, (uint32_t)total);
-            free(items);
-        }
         if (m->nroots == m->roots_cap) {
             m->roots_cap = m->roots_cap ? m->roots_cap * 2 : 64;
             m->roots = realloc(m->roots, m->roots_cap * sizeof(Val));
         }
-        m->roots[m->nroots++] = groups[g];
+        m->roots[m->nroots++] = forms->f[i].list;
     }
-    for (size_t g = 0; g < ngroups; g++) {
-        size_t at = start[g];
-        while (at + 1 < start[g + 1] && is_literal(forms, at)) at++;
-        m->line = forms->f[at].line;
-        machine_run(m, groups[g]);
+    for (size_t i = 0; i < forms->n; i++) {
+        m->line = forms->f[i].line;
+        machine_run(m, forms->f[i].list);
         if (m->propagating) break;
     }
-    free(groups);
-    free(start);
     m->nroots = root_mark;
     m->source = saved_src;
     m->line = saved_line;
@@ -3028,24 +3159,63 @@ static int n_next(Machine *m, Val *a) { (void)a; return resume_request(m, RESUME
 static int n_continue(Machine *m, Val *a) { (void)a; return resume_request(m, RESUME_CONTINUE, "CONTINUE"); }
 static int n_stop(Machine *m, Val *a) { (void)a; return resume_request(m, RESUME_STOP, "STOP"); }
 
+static TraceFrame *code_traces(Code *c) {
+    return (TraceFrame *)&c->instrs[c->n + 1];
+}
+
+static void backtrace_append(Val *frames, size_t *n, Val name, Val program, size_t done) {
+    Val parts[3] = {name ? list_of1(name) : list_from(NULL, 0), program,
+                    from_num((double)done)};
+    frames[(*n)++] = list_from(parts, 3);
+}
+
 /* The code frames of the control stack, innermost first, as (NAME LIST INDEX): the op that
    called the frame (a unit, or () if none did), the list it runs, and the number of its items
-   that already ran. */
+   that already ran. Compiled nested code carries logical frames so optimized control flow keeps
+   the same backtrace shape as entering those lists normally. */
 static int n_backtrace(Machine *m, Val *a) {
     (void)a;
     size_t n = 0;
-    for (size_t i = m->ctl_len; i-- > 0;) n += m->ctl[i].kind == FR_CODE;
+    for (size_t i = m->ctl_len; i-- > 0;)
+        if (m->ctl[i].kind == FR_CODE)
+            n += (size_t)m->ctl[i].code->trace_count + 1;
     Val *frames = malloc((n + 1) * sizeof *frames);
     size_t k = 0;
+    int skip_frame = 0;
     for (size_t i = m->ctl_len; i-- > 0;) {
         Frame *f = &m->ctl[i];
         if (f->kind != FR_CODE) continue;
+        if (skip_frame) {
+            skip_frame = 0;
+            continue;
+        }
         List *program = as_list(f->a);
         size_t done = f->idx < (size_t)f->code->n ? (size_t)f->code->instrs[f->idx].src : program->len;
-        Val parts[3] = {f->b ? list_of1(f->b) : list_from(NULL, 0), f->a, from_num((double)done)};
-        frames[k++] = list_from(parts, 3);
+        Instr *current = NULL;
+        if (f->pc_valid && f->pc < (size_t)f->code->n)
+            current = &f->code->instrs[f->pc];
+        int trace = current ? current->trace : -1;
+        if (trace < 0) {
+            backtrace_append(frames, &k, f->b, f->a, done);
+            continue;
+        }
+        TraceFrame *traces = code_traces(f->code);
+        size_t trace_done = (size_t)current->trace_src;
+        int skip_parent = 0;
+        for (int j = trace; j >= 0; j = traces[j].parent) {
+            TraceFrame *t = &traces[j];
+            if (!skip_parent)
+                backtrace_append(frames, &k, t->name, t->program, trace_done);
+            skip_parent = t->tail;
+            trace_done = (size_t)t->parent_src;
+        }
+        if (skip_parent) {
+            skip_frame = 1;
+        } else {
+            backtrace_append(frames, &k, f->b, f->a, trace_done);
+        }
     }
-    Val result = list_from(frames, (uint32_t)n);
+    Val result = list_from(frames, (uint32_t)k);
     free(frames);
     data_push(m, result);
     return 0;
@@ -3091,6 +3261,7 @@ static const Native OP_NATIVES[] = {
 /* ------------------------------------------------------------------ top level */
 
 void machine_init(Machine *m) {
+    enable_inline_stats();
     memset(m, 0, sizeof *m);
     m->source = "stdin";
     m->line = 1;

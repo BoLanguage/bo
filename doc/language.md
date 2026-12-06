@@ -81,7 +81,7 @@ Bo has one shared namespace of ops for the definitions that a program makes publ
 
 - **Primitives** are uppercase ops made of letters and digits, never symbols (`ADD`, `PUSH`, `IFTE`). They require a stack selector.
 
-- **Kernel stacks** are uppercase ops whose stacks the runtime creates and uses: `ROOT` (the root stack, initially empty) and `EXCEPTION` (the error handler, initially not defined). They are not primitives and take no selector.
+- **Kernel stacks** are uppercase ops whose stacks the runtime creates and uses: `ROOT` (the root stack, initially empty) and `EXCEPTION` (the error handler, initially empty). They are not primitives and take no selector.
 
 - **Library ops** are lowercase (`dup`, `map`, `emit`) and act on the default stack. Symbolic names (`+`, `<=`, `//`) are lowercase-style wrappers too.
 

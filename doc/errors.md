@@ -58,6 +58,6 @@ Errors raised by code that `eval` runs report the line of the `eval` call.
 
 ## Errors in included files
 
-A runtime error in an included file is caught by a `catch` (or the body of a `call`) around the `include`, however deeply files are nested. The error keeps the source and line where it happened; the definitions the file made before the failing form remain, and the rest of the file does not run. A `catch` inside the file handles the error first. Without any `catch` around the `include`, the [`EXCEPTION` handler](#uncaught-errors-exception) runs at the point of failure and the file continues after it.
+A runtime error in an included file is caught by a `catch` (or the body of a `call`) around the `include`, however deeply files are nested. The error keeps the source and line where it happened; the definitions the file made before the failing form remain, and the rest of the file does not run. A `catch` inside the file handles the error first. Without any `catch` around the `include`, the `EXCEPTION` handler runs at the point of failure and the file continues after it.
 
 A bare name that looks like a number (`1e`, `1.2.3`) is not a syntax error: it is an ordinary op and raises `Existence-Error` only if executed.

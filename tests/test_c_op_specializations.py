@@ -12,11 +12,14 @@ BINARY = ROOT / "c" / "bo"
 
 @unittest.skipUnless(BINARY.exists(), "c/bo is not built")
 class OperationSpecializations(unittest.TestCase):
-    def run_mode(self, source, generic):
+    def run_mode(self, source, generic, inline_stats=False):
         env = os.environ.copy()
         env.pop("BO_NO_OP_OPTIMIZATIONS", None)
+        env.pop("BO_INLINE_STATS", None)
         if generic:
             env["BO_NO_OP_OPTIMIZATIONS"] = "1"
+        if inline_stats:
+            env["BO_INLINE_STATS"] = "1"
         with tempfile.TemporaryDirectory() as directory:
             dump = Path(directory) / "stack"
             result = subprocess.run(
@@ -24,6 +27,34 @@ class OperationSpecializations(unittest.TestCase):
                 cwd=ROOT, env=env, capture_output=True, text=True, timeout=30,
             )
             return result.returncode, result.stdout, result.stderr, dump.read_text()
+
+    def test_inline_telemetry_is_opt_in_and_counts_guard_outcomes(self):
+        source = (
+            '"include/std.bo" () INCLUDE '
+            '(1 +) (succ) PUSH (succ) (f) PUSH 2 f '
+            '(2 () ADD) (+) PUSH 2 f '
+            '((3 () ADD) (succ) PUSH 4 succ) (g) PUSH g'
+        )
+        ordinary = self.run_mode(source, False)
+        self.assertNotIn("BO_INLINE_STATS", ordinary[2])
+
+        measured = self.run_mode(source, False, inline_stats=True)
+        self.assertEqual(measured[0], 0, measured[2])
+        self.assertEqual((ordinary[0], ordinary[1], ordinary[3]),
+                         (measured[0], measured[1], measured[3]))
+        report = next(
+            (line for line in measured[2].splitlines()
+             if line.startswith("BO_INLINE_STATS ")),
+            None,
+        )
+        self.assertIsNotNone(report, measured[2])
+        counters = dict(field.split("=", 1) for field in report.split()[1:])
+        for name in (
+            "inline_sites", "guard_hits", "guard_fallbacks",
+            "code_builds", "code_rebuilds",
+        ):
+            with self.subTest(counter=name):
+                self.assertGreater(int(counters[name]), 0)
 
     def test_specialized_execution_matches_generic(self):
         prefix = '"include/std.bo" () INCLUDE '
@@ -35,6 +66,26 @@ class OperationSpecializations(unittest.TestCase):
                 f"((99) ({op}) PUSH) (CHANGE) PUSH (CHANGE {operands} {op}) (CHECK) PUSH CHECK",
             ))
         for source in (
+            # Named ops keep late binding before calls, between calls, and at nested call sites.
+            "(1) (X) PUSH (2) (X) PUSH X",
+            "(1) (N) PUSH ((2) (N) PUSH N) (O) PUSH O",
+            "(1 (2) (X) PUSH) (X) PUSH X X",
+            "(1 +) (succ) PUSH (succ) (f) PUSH 2 f",
+            "(1 +) (succ) PUSH ((2 +) (succ) PUSH 3 succ) (f) PUSH f",
+            # Direct and mutual recursion must not be changed by compilation.
+            "((dup 0 =) (drop 0) (dup 1 - A) ifte) (A) PUSH 5 A",
+            "((dup 0 =) (drop 0) (dup 1 - B) ifte) (A) PUSH "
+            "((dup 0 =) (drop 0) (dup 1 - A) ifte) (B) PUSH 5 A",
+            "((1) (() BACKTRACE) () ifte) (inside-ifte) PUSH inside-ifte",
+            "((1) (() BACKTRACE) () ifte 5) (inside-ifte) PUSH inside-ifte",
+            "((1) ((1) (() BACKTRACE) () ifte) (5) ifte 99) "
+            "(inside-nested-ifte) PUSH inside-nested-ifte",
+            "1 (dup) (() BACKTRACE (TRACE) PUSH 0) loop (TRACE) POP",
+            "((dup 0 >) (() BACKTRACE (TRACE) PUSH 1 -) loop 42) (f) PUSH "
+            "2 f (TRACE) POP",
+            # Run an op while its definition stack is also the current data stack.
+            "7 (inc) PUSH (swap 1 + swap) (inc) PUSH "
+            "(inc) (inc) @ (inc) POP (inc) POP",
             "(drop) () catch", "(1 +) () catch", '(1 "x" +) () catch',
             '(1 "x" -) () catch', '(1 "x" *) () catch',
             '(1 "x" /) () catch', '(1 "x" //) () catch',

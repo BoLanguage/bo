@@ -2,9 +2,22 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read for their banner and `--version`.
 
+## 0.7.1 (2026-12-07)
+
+- Added conservative guarded inlining for small, safe C-runtime named-operation bodies, with per-call-site definition checks, bounded expansion, and ordinary fallback after redefinition. Optimized/generic and C/Python regressions cover late binding, recursion, definition-stack execution, and expansion limits.
+
+- Preserved observable backtraces through optimized literal `ifte` and `loop` code by recording logical frames, and kept top-level forms separate to avoid synthetic frames.
+
+- Fixed GC tracing of captured definitions and logical-frame metadata to happen before sweeping, preserving their child values when only active or cached code references them. Added GC/code-cache stress tests for repeated rebuilds, deleted/recreated definitions, and reclamation of inactive old code.
+
+- Added opt-in `BO_INLINE_STATS` telemetry for emitted sites, expanded items, guard outcomes, and code builds/rebuilds; sampled the flag once per interpreter run to reduce disabled-path overhead.
+
+- Consolidated the guarded-inlining design, implementation plan, benchmark comparisons, and `perf` profiles in `bench/guarded_inlining.md`. Renamed the benchmark helper `STEP` to `BENCH-STEP` to avoid the primitive collision, and documented the top-level loop specialization regression and equivalent named-body timings.
+
+
 ## 0.7.0 (2026-12-06)
 
-- The C runtime now specializes primitives called directly, as it does their wrappers, with no guard since they cannot change: `ADD`, `SUB`, `MUL`, `DIV`, `IDIV`, `EQUAL`, `DROP`, `PICK` and `ROLL` with the `()` selector run in the fast loop (a `()` and a small literal `k` written just before them fold into the operation), and literal `(c) (t) (e) () IFTE` and `(c) (b) () LOOP` compile to jumps. Code written with primitives, such as the output of an inliner, now runs as fast as code written with wrappers (recursive Fibonacci of 32 written with primitives: 2.24 s before, 0.42 s now).
+- The C runtime now specializes primitives called directly, as it does their wrappers, with no guard since they cannot change: `ADD`, `SUB`, `MUL`, `DIV`, `IDIV`, `EQUAL`, `DROP`, `PICK` and `ROLL` with the `()` selector run in the fast loop (a `()` and a small literal `k` written just before them fold into the operation), and literal `(c) (t) (e) () IFTE` and `(c) (b) () LOOP` compile to jumps. Code written with primitives, such as the output of an inliner, now runs as fast as code written with wrappers (recursive Fibonacci of 32 written with primitives: 2.24 s before, 0.42 s now; `bench/compare/fib.bo`).
 
 - Added `inline` ( L -- L' ) in the new module `include/optimization.bo`, loaded by `std.bo`: a copy of a program with the current definitions of its ops written in their place, recursively, down to primitives, so `(fib) TOP inline (fib) PUSH` saves a call for every op `fib` uses (recursive Fibonacci of 32: 1.45 s before, 0.33 s inlined). Ops whose stack holds a number or nothing stay, as does an op met again inside its own expansion; nested lists are expanded as code, except selectors. The copy keeps the definitions it was made with.
 

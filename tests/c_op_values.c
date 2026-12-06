@@ -20,15 +20,20 @@ static void check_equal(Machine *m, Val a, Val b, int equal) {
     }
 }
 
-static Code *direct_op_code(Machine *m, const char *name) {
+static Stack *direct_op_stack(Machine *m, const char *name) {
     Val key = list_of1(from_op(as_list(str_list(name))));
     for (size_t i = 0; i < m->tcap; i++) {
         for (Stack *s = m->table[i]; s; s = s->chain) {
-            if (val_equal(s->key, key) && s->len && is_list(s->items[s->len - 1]))
-                return as_list(s->items[s->len - 1])->code;
+            if (val_equal(s->key, key)) return s;
         }
     }
     return NULL;
+}
+
+static Code *direct_op_code(Machine *m, const char *name) {
+    Stack *s = direct_op_stack(m, name);
+    return s && s->len && is_list(s->items[s->len - 1])
+        ? as_list(s->items[s->len - 1])->code : NULL;
 }
 
 static void check_units(Val op) {
@@ -390,6 +395,12 @@ static void check_warmed_redefinition(Machine *m) {
     }
     assert_compiled_op(m, "OPT-CALL");
     Code *caller = direct_op_code(m, "OPT-CALL");
+    int trace_count = caller->trace_count;
+    assert((trace_count != 0) == !!m->optimize_instrs);
+    int inline_guards = 0;
+    for (int i = 0; i < caller->n; i++)
+        inline_guards += caller->instrs[i].kind == I_INLINE_GUARD;
+    assert((inline_guards != 0) == !!m->optimize_instrs);
     run(m, "((2) (OPT-VALUE) PUSH) (OPT-MUTATE) PUSH OPT-CALL");
     assert(m->data->len == 2 && as_num(m->data->items[0]) == 1
            && as_num(m->data->items[1]) == 2);
@@ -404,6 +415,7 @@ static void check_warmed_redefinition(Machine *m) {
     m->data->len = 0;
     gc_collect(m);
     assert(direct_op_code(m, "OPT-CALL") == caller);
+    assert(caller->trace_count == trace_count);
     run(m, "9 (OPT-VALUE) PUSH OPT-CALL");
     assert(m->data->len == 2 && as_num(m->data->items[0]) == 9
            && as_num(m->data->items[1]) == 9);
@@ -411,6 +423,197 @@ static void check_warmed_redefinition(Machine *m) {
     run(m, "(OPT-VALUE) POP drop (OPT-VALUE) POP drop (OPT-CALL) () catch");
     assert(m->data->len == 1 && is_list(m->data->items[0]));
     assert(val_equal(as_list(m->data->items[0])->items[0], wu("Existence-Error")));
+    m->data->len = 0;
+
+    run(m, "(1) (OPT-VALUE) PUSH");
+    m->data->len = 0;
+    m->epoch++;
+    run(m, "OPT-CALL");
+    Code *rebuilt = direct_op_code(m, "OPT-CALL");
+    assert(rebuilt && rebuilt != caller && rebuilt->prev == caller);
+    gc_collect(m);
+    assert(rebuilt->prev == NULL);
+}
+
+static int inline_guard_count(Code *code) {
+    int guards = 0;
+    assert(code);
+    for (int i = 0; i < code->n; i++)
+        guards += code->instrs[i].kind == I_INLINE_GUARD;
+    return guards;
+}
+
+static int pause_inline_test(Machine *m, Val *args) {
+    (void)args;
+    m->paused = 1;
+    return 0;
+}
+
+static void check_inline_limits(Machine *m) {
+    char source[4096], name[64];
+    for (int items = 32; items <= 33; items++) {
+        size_t used = (size_t)snprintf(source, sizeof source, "(");
+        for (int i = 0; i < items; i++) {
+            assert(used < sizeof source);
+            used += (size_t)snprintf(source + used, sizeof source - used, "7 ");
+        }
+        assert(used < sizeof source);
+        assert(snprintf(source + used, sizeof source - used,
+                        ") (LIMIT-LEAF) PUSH (LIMIT-LEAF) (LIMIT-CALL) PUSH LIMIT-CALL")
+               < (int)(sizeof source - used));
+        m->data->len = 0;
+        run(m, source);
+        assert(m->data->len == (size_t)items);
+        for (int i = 0; i < items; i++) assert(as_num(m->data->items[i]) == 7);
+        Code *code = direct_op_code(m, "LIMIT-CALL");
+        int guards = m->optimize_instrs && items == 32;
+        assert(inline_guard_count(code) == guards);
+        assert(code->n == (guards ? 33 : 1));
+    }
+
+    run(m, "(LIMIT-LEAF) POP () DROP");
+    for (int calls = 8; calls <= 9; calls++) {
+        size_t used = (size_t)snprintf(source, sizeof source, "(");
+        for (int i = 0; i < calls; i++) {
+            assert(used < sizeof source);
+            used += (size_t)snprintf(source + used, sizeof source - used, "LIMIT-LEAF ");
+        }
+        assert(used < sizeof source);
+        assert(snprintf(source + used, sizeof source - used,
+                        ") (LIMIT-BUDGET) PUSH LIMIT-BUDGET")
+               < (int)(sizeof source - used));
+        m->data->len = 0;
+        run(m, source);
+        assert(m->data->len == (size_t)calls * 32);
+        Code *code = direct_op_code(m, "LIMIT-BUDGET");
+        assert(inline_guard_count(code) == (m->optimize_instrs ? 8 : 0));
+        assert(code->n == (m->optimize_instrs ? 264 + calls - 8 : calls));
+        if (calls == 9) {
+            m->data->len = 0;
+            run(m, "(9) (LIMIT-LEAF) PUSH LIMIT-BUDGET");
+            assert(m->data->len == 9);
+            for (int i = 0; i < calls; i++) assert(as_num(m->data->items[i]) == 9);
+        }
+    }
+    run(m, "(LIMIT-LEAF) POP () DROP "
+           "(LIMIT-LEAF LIMIT-LEAF LIMIT-LEAF LIMIT-LEAF LIMIT-LEAF "
+           "LIMIT-LEAF LIMIT-LEAF LIMIT-LEAF LIMIT-LEAF) (LIMIT-NESTED) PUSH "
+           "(LIMIT-NESTED LIMIT-NESTED) (LIMIT-NESTED-CALL) PUSH");
+    m->data->len = 0;
+    run(m, "LIMIT-NESTED-CALL");
+    assert(m->data->len == 18 * 32);
+    Code *nested = direct_op_code(m, "LIMIT-NESTED-CALL");
+    assert(inline_guard_count(nested) == (m->optimize_instrs ? 9 : 0));
+    int expanded_items = 0;
+    for (int i = 0; i < nested->n; i++)
+        if (nested->instrs[i].kind == I_INLINE_GUARD)
+            expanded_items += (int)as_list(nested->instrs[i].expected)->len;
+    assert(expanded_items <= 256 && nested->n == 2 + expanded_items);
+    assert(nested->trace_count == inline_guard_count(nested));
+
+    for (int depth = 6; depth <= 7; depth++) {
+        assert(snprintf(source, sizeof source, "(11) (LIMIT-D%d-0) PUSH", depth)
+               < (int)sizeof source);
+        run(m, source);
+        for (int i = 1; i < depth; i++) {
+            assert(snprintf(source, sizeof source,
+                            "(LIMIT-D%d-%d) (LIMIT-D%d-%d) PUSH", depth, i - 1, depth, i)
+                   < (int)sizeof source);
+            run(m, source);
+        }
+        assert(snprintf(name, sizeof name, "LIMIT-DEPTH-%d", depth) < (int)sizeof name);
+        assert(snprintf(source, sizeof source,
+                        "(LIMIT-D%d-%d) (%s) PUSH %s", depth, depth - 1, name, name)
+               < (int)sizeof source);
+        m->data->len = 0;
+        run(m, source);
+        assert(m->data->len == 1 && as_num(m->data->items[0]) == 11);
+        Code *code = direct_op_code(m, name);
+        int guards = m->optimize_instrs && depth == 6 ? 6 : 0;
+        assert(inline_guard_count(code) == guards);
+        assert(code->n == guards + 1);
+    }
+
+    static const Native pause = {"LIMIT-PAUSE", 0, 1, pause_inline_test};
+    run(m, "() (LIMIT-PAUSE) PUSH (LIMIT-PAUSE) POP () DROP");
+    direct_op_stack(m, pause.name)->native = &pause;
+    run(m, "(LIMIT-SELF) (LIMIT-SELF) PUSH "
+           "(LIMIT-B) (LIMIT-A) PUSH (LIMIT-A) (LIMIT-B) PUSH");
+    for (int mutual = 0; mutual <= 1; mutual++) {
+        size_t depth = m->ctl_len;
+        assert(snprintf(source, sizeof source, "(LIMIT-PAUSE %s) (LIMIT-CYCLE) PUSH LIMIT-CYCLE",
+                        mutual ? "LIMIT-A" : "LIMIT-SELF") < (int)sizeof source);
+        run(m, source);
+        assert(m->paused);
+        Code *code = direct_op_code(m, "LIMIT-CYCLE");
+        int guards = m->optimize_instrs ? mutual + 1 : 0;
+        assert(inline_guard_count(code) == guards);
+        assert(code->n == guards + 2 && code->instrs[code->n - 1].kind == I_SITE);
+        m->ctl_len = depth;
+        m->paused = 0;
+    }
+    m->data->len = 0;
+}
+
+static int inline_gc_nested;
+
+static int collect_active_inline_test(Machine *m, Val *args) {
+    (void)args;
+    if (inline_gc_nested) return 0;
+    inline_gc_nested = 1;
+    Code *active = direct_op_code(m, "GC-INLINE-CALL");
+    int running = 0;
+    for (size_t i = 0; i < m->ctl_len; i++)
+        running |= m->ctl[i].kind == FR_CODE && m->ctl[i].code == active;
+    assert(running);
+    run(m, "(GC-INLINE-LEAF) DELETE (2 () ADD) (GC-INLINE-LEAF) PUSH");
+    for (int rebuild = 0; rebuild < 4; rebuild++) {
+        m->epoch++;
+        run(m, "0 GC-INLINE-CALL () DROP");
+        Code *current = direct_op_code(m, "GC-INLINE-CALL");
+        assert(current != active);
+        gc_collect(m);
+        assert(current->prev == active && active->prev == NULL);
+        for (int i = 0; i < 1000; i++) {
+            (void)str_list("BAD");
+            (void)list_of1(from_num(999));
+            (void)list_from(NULL, 0);
+        }
+        if (m->optimize_instrs) {
+            assert(inline_guard_count(active) == 2);
+            Val expected = list_from((Val[]){
+                from_num(1), list_from(NULL, 0), from_op(as_list(str_list("ADD")))
+            }, 3);
+            for (int i = 0; i < active->n; i++) {
+                if (active->instrs[i].kind == I_INLINE_GUARD)
+                    assert(val_equal(active->instrs[i].expected, expected));
+            }
+            TraceFrame *traces = (TraceFrame *)&active->instrs[active->n + 1];
+            assert(active->trace_count == 2);
+            Val name = from_op(as_list(str_list("GC-INLINE-LEAF")));
+            for (int i = 0; i < active->trace_count; i++) {
+                assert(val_equal(traces[i].program, expected));
+                assert(val_equal(traces[i].name, name));
+            }
+        }
+    }
+    inline_gc_nested = 0;
+    return 0;
+}
+
+static void check_active_inline_gc(Machine *m) {
+    static const Native collect = {"GC-INLINE-COLLECT", 0, 1, collect_active_inline_test};
+    run(m, "() (GC-INLINE-COLLECT) PUSH (GC-INLINE-COLLECT) POP () DROP");
+    direct_op_stack(m, collect.name)->native = &collect;
+    m->data->len = 0;
+    run(m, "(1 () ADD) (GC-INLINE-LEAF) PUSH "
+           "(GC-INLINE-LEAF GC-INLINE-COLLECT GC-INLINE-LEAF) (GC-INLINE-CALL) PUSH");
+    run(m, "0 GC-INLINE-CALL");
+    assert(m->data->len == 1 && as_num(m->data->items[0]) == 3);
+    Code *current = direct_op_code(m, "GC-INLINE-CALL");
+    assert(current->prev);
+    gc_collect(m);
+    assert(current->prev == NULL);
     m->data->len = 0;
 }
 
@@ -886,6 +1089,8 @@ int main(int argc, char **argv) {
     check_op_execution(&m);
     check_error_locations(&m);
     check_warmed_redefinition(&m);
+    check_inline_limits(&m);
+    check_active_inline_gc(&m);
     check_warmed_control_redefinition(&m);
     check_warmed_wrapper_ifte(&m);
     check_warmed_apply_selectors(&m);

@@ -19,6 +19,25 @@ ROOT = Path(__file__).resolve().parent.parent
 BINARY = ROOT / "c" / "bo"
 DEFAULT_LIBRARY_PREFIX = '"include/core.bo" () INCLUDE "include/std.bo" () INCLUDE '
 OP_CASES = [
+    # Named ops keep late binding before calls, between calls, and at nested call sites.
+    '(1) (X) PUSH (2) (X) PUSH X',
+    '(1) (N) PUSH ((2) (N) PUSH N) (O) PUSH O',
+    '(1 (2) (X) PUSH) (X) PUSH X X',
+    '(1 +) (succ) PUSH (succ) (f) PUSH 2 f',
+    '(1 +) (succ) PUSH ((2 +) (succ) PUSH 3 succ) (f) PUSH f',
+    # Direct and mutual recursion must not be changed by compilation.
+    '((dup 0 =) (drop 0) (dup 1 - A) ifte) (A) PUSH 5 A',
+    '((dup 0 =) (drop 0) (dup 1 - B) ifte) (A) PUSH '
+    '((dup 0 =) (drop 0) (dup 1 - A) ifte) (B) PUSH 5 A',
+    '((1) (() BACKTRACE) () ifte) (inside-ifte) PUSH inside-ifte',
+    '((1) (() BACKTRACE) () ifte 5) (inside-ifte) PUSH inside-ifte',
+    '((1) ((1) (() BACKTRACE) () ifte) (5) ifte 99) '
+    '(inside-nested-ifte) PUSH inside-nested-ifte',
+    '1 (dup) (() BACKTRACE (TRACE) PUSH 0) loop (TRACE) POP',
+    '((dup 0 >) (() BACKTRACE (TRACE) PUSH 1 -) loop 42) (f) PUSH '
+    '2 f (TRACE) POP',
+    # Run an op while its definition stack is also the current data stack.
+    '7 (inc) PUSH (swap 1 + swap) (inc) PUSH (inc) (inc) @ (inc) POP (inc) POP',
     '(OP 2 3) unconsl consl',
     '"include/std.bo" require "include/stream.bo" require "include/io.bo" require 1 2 +',
     '"include/std.bo" require "include/stream.bo" include (stdin) DEPTH (stdout) DEPTH (stderr) DEPTH stdout (stdout) LOCKED',
