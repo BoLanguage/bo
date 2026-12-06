@@ -113,7 +113,7 @@ class StackSelectors(unittest.TestCase):
         names = [unit[0].name for unit in machine.data[0]]
         self.assertGreater(len(names), 55)
         self.assertIn("PUSH", names)
-        self.assertIn("DIAGNOSTICS", names)
+        self.assertNotIn("DIAGNOSTICS", names)
         self.assertIn("ROOT", names)
         self.assertEqual(names, sorted(names))
         machine = self.run_both("() LEXICON len ((PUSH)) () LEXICON in")
@@ -212,7 +212,14 @@ class StackSelectors(unittest.TestCase):
             "(drop) EXISTS (ifte) EXISTS (EXCEPTION) EXISTS (DIAGNOSTICS) EXISTS (ADD) EXISTS (stdin) EXISTS",
             library=False,
         )
-        self.assertEqual(machine.data, [0, 0, 0, 1, 1, 0])
+        self.assertEqual(machine.data, [0, 0, 1, 0, 1, 0])
+
+    def test_exception_is_an_unlocked_stack_that_cannot_be_deleted(self):
+        machine = self.run_both(
+            "(EXCEPTION) LOCKED (drop 5) (EXCEPTION) PUSH (EXCEPTION) CLEAR "
+            "((EXCEPTION) DELETE) (unconsl apply swap drop) catch (EXCEPTION) EXISTS"
+        )
+        self.assertEqual(machine.data, [0, [Op("Permission-Error")], 1])
 
     def test_apply_runs_a_list_with_the_selected_stack_as_the_current_stack(self):
         machine = self.run_both(

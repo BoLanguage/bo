@@ -1,0 +1,37 @@
+"stack.bo" require
+"logic.bo" require
+"control.bo" require
+"list.bo" require
+"value.bo" require
+
+;inline ( L -- L' ) a copy of the program L with the definitions its ops have now written in their place, recursively, down to primitives: an op whose stack holds a list on top is replaced by the elements of that list, while an op whose stack holds a number or nothing (a variable, a primitive, an undefined op) stays, and so does an op met again inside its own expansion (recursion); nested lists are expanded as code too, except selectors such as (count), so a nested data list that names defined ops changes; L' runs as L does now, but no longer follows later redefinitions of the ops it expanded
+    ((__inlining) CLEAR __inline)
+    (inline)
+PUSH
+
+;__inline ( L -- L' ) L expanded, with the ops being expanded on __inlining
+    (() (__inlstep) foldl)
+    (__inline)
+PUSH
+
+;__inlstep ( L' u -- L'' ) add the element of unit u to L', expanded: an op, a nested list that is not a selector, or anything else as it is
+    (
+    dup unittype
+    dup 2 = (drop __inlop)
+        (1 = over apply isselector not and (apply __inline unit consr) (consr) branch)
+    branch
+    )
+    (__inlstep)
+PUSH
+
+;__inlop ( L' u -- L'' ) add the op in unit u to L': the elements of its definition expanded, or the op itself when its stack holds no list on top or it is being expanded
+    (
+    dup unit (__inlining) SNAPSHOT in not
+    over DEPTH 0 > and
+    (dup TOP islist) (0) branch
+        (dup (__inlining) PUSH TOP __inline (__inlining) POP drop append)
+        (consr)
+    branch
+    )
+    (__inlop)
+PUSH

@@ -29,7 +29,6 @@ from .values import (
 )
 
 OP_EXCEPTION_KEY = canon([Op("EXCEPTION")])
-OP_DIAGNOSTICS_KEY = canon([Op("DIAGNOSTICS")])
 ROOT_NAME = "ROOT"
 ROOT_KEY = canon([Op(ROOT_NAME)])
 
@@ -170,8 +169,8 @@ class Machine:
         self._selected = None
         self._lower = lower_op_forms
         self._exception_key = OP_EXCEPTION_KEY
-        self.stacks[OP_DIAGNOSTICS_KEY] = []
-        self.locked.add(OP_DIAGNOSTICS_KEY)
+        self.stacks[OP_EXCEPTION_KEY] = []  # a kernel stack: it always exists
+        self.last_error = None  # the error list most recently raised, for hosts (execute_result)
         self.included = set()
         self.owners = {}  # resolved path of a source file -> its id (the owner of its private ops)
         # What a file's load leaves, so that loading it again can take it out first (see _wipe_file)
@@ -419,10 +418,10 @@ class Machine:
             from_str(self.source),
             self.line,
         ]
-        self.stacks[OP_DIAGNOSTICS_KEY].append(error_list)
         self._dispatch_error(error_list)
 
     def _dispatch_error(self, error_list):
+        self.last_error = error_list
         for depth in range(len(self.control) - 1, -1, -1):
             frame = self.control[depth]
             if isinstance(frame, _CallFrame) and frame.stage == "body":
@@ -581,10 +580,9 @@ class Machine:
 
     def execute_result(self, text, source="stdin", first_line=1):
         """Run source text and retain the error value emitted by a failed execution."""
-        diagnostics = self.stacks[OP_DIAGNOSTICS_KEY]
-        previous = len(diagnostics)
+        self.last_error = None
         success = self.execute(text, source, first_line)
-        error = diagnostics[-1] if not success and len(diagnostics) > previous else None
+        error = self.last_error if not success else None
         return ExecutionResult(success, list(self.data), error)
 
     def stack_snapshot(self):
@@ -806,9 +804,10 @@ class Machine:
         return [[[Op(name)] for name in names]]
 
     def n_delete(self):
-        # the current stack, the root and a stack a context returns to cannot be deleted; a locked
-        # stack, primitives included, was refused by the call
-        if self._selected is None or self._is_context(self._selected):
+        # the current stack, the root, a stack a context returns to and EXCEPTION cannot be deleted;
+        # a locked stack, primitives included, was refused by the call
+        if (self._selected is None or self._is_context(self._selected)
+                or self._selected == OP_EXCEPTION_KEY):
             raise BoError("Permission-Error", [[] if self._selected is None else self._selector])
         self.stacks.pop(self._selected, None)
 
@@ -984,7 +983,6 @@ class Machine:
         results = []
         for succeeded, result in outcomes:
             if not succeeded:
-                self.stacks[OP_DIAGNOSTICS_KEY].append(result)
                 raise BoRethrow(result)
             results.append(result)
         return [results]

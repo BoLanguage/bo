@@ -14,5 +14,6 @@
 "array.bo" require
 "time.bo" require
 "debug.bo" require
+"optimization.bo" require
 
 ; The focused modules above define plain lowercase ops directly.

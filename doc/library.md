@@ -1,7 +1,7 @@
 # Standard library
 
 Bo starts with kernel primitives only; the command-line programs then load `include/core.bo` (skip it with `--bare`). It installs
-the default-stack wrapper of every selected-stack primitive except `DELETE`, `LOCK` and `UNLOCK` (which could only fail or do nothing on the current stack), named by its lowercase spelling (`unit` for `UNIT`, `add` for `ADD`); a primitive with a natural symbol also gets the symbol, such as `+` for `ADD` and `=` for `EQUAL`. Every wrapper is an ordinary, unlocked definition made directly from its primitive, such as `(() ADD) (add) PUSH` and `(() ADD) (+) PUSH`, so the two names are independent: redefining one leaves the other alone. The library's own code uses the symbols. Focused library modules (`stack`, `logic`, `control`, `math`, `list`, `value`, `dict`, `stream`, `io`, `time` and `error`) need `core.bo` and define plain lowercase ops directly: for example, `include/list.bo` defines `map`. `include/std.bo` loads all the focused modules. `include/constraint.bo` (constraint programming over finite domains, see [constraints](constraint.md)) is not part of `std.bo`: it keeps solver state and defines general names such as `label` and `problem`, so a program loads it explicitly. `require` loads a source file only once: requiring a file that was already loaded does nothing, so modules can list their dependencies freely and a program may require `std.bo` again. A file whose load ended in an error does not count as loaded, so requiring it again after a fix runs it. `include` (the default-stack op of the primitive `INCLUDE`) always executes the file, discarding its private ops first, which is how to reload it; use it only for files that can run twice. On a machine that started with `--bare`, load `core.bo` with `() INCLUDE` first, since `require` is defined there. `PUSH`, `POP`, `TOP`, `SNAPSHOT` and `DEPTH` transfer values between named and default stacks.
+the default-stack wrapper of every selected-stack primitive except `DELETE`, `LOCK` and `UNLOCK` (which could only fail or do nothing on the current stack), named by its lowercase spelling (`unit` for `UNIT`, `add` for `ADD`); a primitive with a natural symbol also gets the symbol, such as `+` for `ADD` and `=` for `EQUAL`. Every wrapper is an ordinary, unlocked definition made directly from its primitive, such as `(() ADD) (add) PUSH` and `(() ADD) (+) PUSH`, so the two names are independent: redefining one leaves the other alone. The library's own code uses the symbols. Focused library modules (`stack`, `logic`, `control`, `math`, `list`, `value`, `dict`, `stream`, `io`, `time`, `error` and `optimization`) need `core.bo` and define plain lowercase ops directly: for example, `include/list.bo` defines `map`. `include/std.bo` loads all the focused modules. `include/constraint.bo` (constraint programming over finite domains, see [constraints](constraint.md)) is not part of `std.bo`: it keeps solver state and defines general names such as `label` and `problem`, so a program loads it explicitly. `require` loads a source file only once: requiring a file that was already loaded does nothing, so modules can list their dependencies freely and a program may require `std.bo` again. A file whose load ended in an error does not count as loaded, so requiring it again after a fix runs it. `include` (the default-stack op of the primitive `INCLUDE`) always executes the file, discarding its private ops first, which is how to reload it; use it only for files that can run twice. On a machine that started with `--bare`, load `core.bo` with `() INCLUDE` first, since `require` is defined there. `PUSH`, `POP`, `TOP`, `SNAPSHOT` and `DEPTH` transfer values between named and default stacks.
 
 Examples:
 
@@ -24,6 +24,8 @@ Notes on the standard library:
 - List elements are represented by **units**: `(1 2 3) unconsl` gives `(2 3) (1)`; `nth` and `sel` return units, and `ins` accepts one. `apply` evaluates a unit, executing its element if it is an op. `unittype` inspects it without execution.
 
 - The focused `Value` module provides total predicates for numbers, lists, units, integral values, and stack keys; `std.bo` forwards them as `isnumber`, `islist`, `isunit`, `isinteger`, and `isselector`.
+
+- `inline` expands a program ahead of time: `(fib) TOP inline (fib) PUSH` replaces the definition of `fib` with a copy in which the ops it calls are written out, down to primitives, which saves a call for each of them. The copy keeps the definitions those ops had when it was made; push the original back, or inline again, to follow later changes. It treats every nested list as code, except selectors, so inline programs, not data that names defined ops.
 
 - Comparison ops return `1` or `0`.
 
@@ -125,7 +127,7 @@ The encoding preserves structural equality and canonicalizes signed zero. It is 
 | `apply` | primitive adapter | `( L -- ... )` | Execute the elements of list `L` in order with `S` as the current stack: numbers and lists are pushed onto `S`, and `()` inside `L` (in the default-stack wrappers too) selects `S`. When `L` ends, or an error unwinds it, the stack that was current is current again. With `()`, `L` runs on the current stack. |
 | `bi` | derived | `( .. x p q -- .. )` | run p on x, then q on another copy of x |
 | `branch` | derived | `( b t e -- )` | run t if b is true (positive), e otherwise: ifte with a truth value already on the stack, as in Joy |
-| `call` | primitive adapter | `( SETUP BODY CATCHER CLEANUP -- ... )` | With `S` as the current stack (as for `APPLY`), run `SETUP` and `BODY`, then `CLEANUP`; after a body error, run `CATCHER` after cleanup. |
+| `call` | primitive adapter | `( SETUP BODY CATCHER CLEANUP -- ... )` | With `S` as the current stack (as for `APPLY`), run `SETUP` and `BODY`, then `CLEANUP`; after a body error, run `CATCHER` after cleanup, with the error on top. If `CLEANUP` fails too, its error propagates instead and `CATCHER` does not run. |
 | `dip` | derived | `( .. x q -- .. x )` | run q with x set aside, then put x back on top (also after an error in q) |
 | `exit` | primitive adapter | `( C -- )` | Terminate with integer exit status `C` from 0 through 255. |
 | `ifte` | primitive adapter | `( I T E -- ... )` | With `S` as the current stack (as for `APPLY`), execute `I`, then execute `T` if its result is positive or `E` otherwise. |
@@ -286,6 +288,12 @@ The encoding preserves structural equality and canonicalizes signed zero. It is 
 | `trunc` | derived | `( x -- n )` | x rounded toward zero |
 | `umax` | derived | `( a b -- c )` | the larger of \|a\| and \|b\| |
 | `umin` | derived | `( a b -- c )` | the smaller of \|a\| and \|b\| |
+
+### Optimization
+
+| Name | Type | Effect | Description |
+|---|---|---|---|
+| `inline` | derived | `( L -- L' )` | a copy of the program L with the definitions its ops have now written in their place, recursively, down to primitives: an op whose stack holds a list on top is replaced by the elements of that list, while an op whose stack holds a number or nothing (a variable, a primitive, an undefined op) stays, and so does an op met again inside its own expansion (recursion); nested lists are expanded as code too, except selectors such as (count), so a nested data list that names defined ops changes; L' runs as L does now, but no longer follows later redefinitions of the ops it expanded |
 
 ### Source
 

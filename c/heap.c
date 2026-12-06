@@ -197,6 +197,8 @@ void gc_collect(Machine *m) {
         mark_val(m->ctl[i].b);
     }
     for (size_t i = 0; i < m->nroots; i++) mark_val(m->roots[i]);
+    /* an error on its way to a catch of an enclosing run, or to be rethrown */
+    if (m->err_original) mark_val(m->err_original);
     while (work_n) {
         List *l = work[--work_n];
         for (uint32_t i = 0; i < l->len; i++) mark_val(l->items[i]);

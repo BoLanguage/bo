@@ -22,7 +22,7 @@ const cases = {
     "private lock": "(1) (K) PUSH (2) ((K) LOCK 0) parallel (K) UNLOCK 3 (K) PUSH (K) SNAPSHOT ps",
     "private clear": "1 2 3 (A) PUSH (1 2) ((A) CLEAR (A) DEPTH) parallel (A) DEPTH ps",
     "default stack kept": "7 8 (1 2 3) (10 *) parallel ps",
-    "worker error": "((1 0) (1 swap /) parallel) () catch ps (DIAGNOSTICS) DEPTH ps",
+    "worker error": "((1 0) (1 swap /) parallel) () catch ps",
     "worker error uncaught": "(1 0) (1 swap /) parallel 99 ps",
     "worker exit": "((1) (0 exit) parallel) () catch ps",
     "bad operands": "(42 (dup) () PARALLEL) () catch ps",

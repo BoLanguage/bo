@@ -120,6 +120,8 @@ int is_token_space(uint32_t c);
 enum { H_COLD, H_PUSH, H_NOP, H_JMP, H_BR, H_DROP, H_ADD, H_SUB, H_MUL, H_EQ, H_DIV, H_IDIV,
        H_PICKK, H_ROLLK, /* k PICK, k ROLL with the literal k folded in: ins->a = k + 1 */
        H_REC, H_REC0, /* tail (label) REC and tail rec: a jump to the start of the running lambda */
+       /* primitives called directly, with the () selector checked at run time */
+       H_PADD, H_PSUB, H_PMUL, H_PDIV, H_PIDIV, H_PEQ, H_PDROP, H_PPICK, H_PROLL,
        H_COUNT };
 
 enum { I_PUSH, I_SITE, I_SPECIALIZED, I_IFTE_GUARD, I_JMP, I_BR, I_LOOP_GUARD, I_BRL, I_END };
@@ -173,7 +175,6 @@ struct Machine {
     char **loading; /* resolved paths of the INCLUDEs in progress, outermost first */
     size_t nloading;
     Stack *exception;
-    Stack *diagnostics;
     Stack *selected;
     /* while a selector primitive runs: the stack that was current, whether its selector was (),
        the selector, and whether the primitive made the selected stack current (enter_context) */

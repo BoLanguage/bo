@@ -309,14 +309,13 @@ test("what a model thought before acting is recorded too, since it is often all 
     assert.deepEqual(service.getAgentRun(done.sessionId).steps.map((s) => s.kind), ["think", "run", "guess"]);
 });
 
-test("an error is reported by its message, without the machine's error stack", async () => {
+test("an error is reported by its message", async () => {
     const { player, id } = await create();
     seen.length = 0;
     await player.start({ puzzleId: id, model: "stumbler" });
     const done = await finished(player);
     assert.match(done.steps[0].error, /Existence-Error/);
     assert.equal(done.steps[0].stack, "Stack: (2 3 1)");
-    assert.doesNotMatch(seen.at(-1).messages.filter((m) => m.role === "tool")[0].content, /DIAGNOSTICS/);
 });
 
 test("leaving the puzzle (exit) ends the run as abandoned", async () => {

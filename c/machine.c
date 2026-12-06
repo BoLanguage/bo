@@ -586,10 +586,7 @@ static int n_parallel(Machine *m, Val *a) {
         if (!io_error) start += count;
     }
 
-    if (first_error) {
-        spush(m->diagnostics, first_error);
-        m->err_original = first_error;
-    }
+    if (first_error) m->err_original = first_error;
     if (!first_error && !io_error)
         data_push(m, list_from(results, inputs->len));
     m->nroots = root_mark;
@@ -644,7 +641,6 @@ static void fail(Machine *m) {
         Val parts[5] = {m->err_kind, op_unit(m->err_where ? m->err_where : "EXECUTE"), m->err_data,
                         str_list(m->source), from_num(m->line)};
         el = list_from(parts, 5);
-        spush(m->diagnostics, el);
     }
     for (size_t d = m->ctl_len; d > m->base; d--) {
         if (m->ctl[d - 1].kind == FR_CALL && m->ctl[d - 1].idx == 1) {
@@ -839,6 +835,29 @@ static int wrapper_specialization(Machine *m, Stack *st, Val name) {
     return H_COLD;
 }
 
+/* A primitive's stack is locked for good and always empty, so a call site of one needs no guard. */
+static int is_primitive(const Stack *st, const char *name) {
+    return st && st->native && !st->len && !strcmp(st->native->name, name);
+}
+
+static const struct { const char *primitive; int hot, fused; } primitive_specializations[] = {
+    {"ADD", H_PADD, H_ADD}, {"SUB", H_PSUB, H_SUB}, {"MUL", H_PMUL, H_MUL},
+    {"DIV", H_PDIV, H_DIV}, {"IDIV", H_PIDIV, H_IDIV}, {"EQUAL", H_PEQ, H_EQ},
+    {"DROP", H_PDROP, H_DROP}, {"PICK", H_PPICK, H_PICKK}, {"ROLL", H_PROLL, H_ROLLK},
+};
+
+/* which entry of primitive_specializations a call site of st is, or -1 */
+static int primitive_entry(const Stack *st) {
+    for (size_t i = 0; i < sizeof primitive_specializations / sizeof primitive_specializations[0]; i++)
+        if (is_primitive(st, primitive_specializations[i].primitive)) return (int)i;
+    return -1;
+}
+
+static int primitive_specialization(const Stack *st) {
+    int e = primitive_entry(st);
+    return e < 0 ? H_COLD : primitive_specializations[e].hot;
+}
+
 static int fold_literal_site(Machine *m, Cb *b, Stack *st, Val name,
                              int fence, int can) {
     int literal = b->n - 1;
@@ -857,7 +876,43 @@ static int fold_literal_site(Machine *m, Cb *b, Stack *st, Val name,
     return 0;
 }
 
-/* Inline literal default-stack branches and recognize direct kernel wrappers. */
+/* () PRIM, or k () PICK and k () ROLL with a small literal k, written just before the call: the
+   literals fold into the operation, which pushes them back when it makes the ordinary call. A
+   stepper that stops at literals must still see them. */
+static int fuse_primitive_site(Machine *m, Cb *b, Stack *st, Val name, int fence, int can) {
+    int entry, sel = b->n - 1;
+    if (!can || m->step_cold || sel < fence || (entry = primitive_entry(st)) < 0 ||
+        !pushed_list(b, sel) || as_list(b->instrs[sel].v)->len)
+        return 0;
+    int hot = primitive_specializations[entry].fused, a = 0, first = sel;
+    if (hot == H_PICKK || hot == H_ROLLK) {
+        int k = sel - 1;
+        if (k < fence || b->instrs[k].kind != I_PUSH) return 0;
+        Val value = b->instrs[k].v;
+        if (!is_int(value) || as_num(value) < 0 || as_num(value) >= 64) return 0;
+        a = (int)as_num(value) + 1;
+        first = k;
+    }
+    b->n = first;
+    cb_emit(b, (Instr){.kind = I_SPECIALIZED, .hot = hot, .st = st, .v = name, .a = a, .b = 1});
+    return 1;
+}
+
+/* Item i of l takes the k list literals just before it, followed by the () selector when sel:
+   the last k + sel instructions push exactly those items, and none of them belongs to an
+   enclosing structure. */
+static int literal_operands(Cb *b, List *l, uint32_t i, int fence, int k, int sel) {
+    int n = b->n, count = k + sel;
+    if ((int)i < count || n - fence < count) return 0;
+    for (int j = 0; j < count; j++) {
+        Instr *ins = &b->instrs[n - count + j];
+        if (!pushed_list(b, n - count + j) || ins->v != l->items[i - (uint32_t)count + (uint32_t)j])
+            return 0;
+    }
+    return !sel || as_list(b->instrs[n - 1].v)->len == 0;
+}
+
+/* Inline literal default-stack branches and recognize direct kernel wrappers and primitives. */
 static void compile_list(Machine *m, Cb *b, List *l, int depth) {
     int fence = b->n; /* instructions before this index belong to an enclosing structure */
     int can = m->optimize_instrs && depth < INLINE_MAX_DEPTH;
@@ -868,46 +923,49 @@ static void compile_list(Machine *m, Cb *b, List *l, int depth) {
             Val key = list_of1(v);
             Stack *st = stack_lookup(m, key, 0);
             int n = b->n;
-            if (can && i >= 3 && n < INLINE_MAX_OPS && n - fence >= 3 &&
-                is_default_wrapper(m, st, v, "ifte", "IFTE") &&
-                pushed_list(b, n - 3) && pushed_list(b, n - 2) && pushed_list(b, n - 1) &&
-                b->instrs[n - 3].v == l->items[i - 3] &&
-                b->instrs[n - 2].v == l->items[i - 2] &&
-                b->instrs[n - 1].v == l->items[i - 1]) {
-                Val c = b->instrs[n - 3].v, t = b->instrs[n - 2].v, e = b->instrs[n - 1].v;
-                b->n -= 3;
-                int guard = cb_emit(b, (Instr){.kind = I_IFTE_GUARD, .st = st,
-                                            .v = from_list(l), .a = (int)i});
+            /* (c) (t) (e) ifte, or (c) (t) (e) () IFTE: the primitive needs no guard */
+            int ifte_p = can ? is_primitive(st, "IFTE") : 0;
+            if (can && n < INLINE_MAX_OPS &&
+                (ifte_p || is_default_wrapper(m, st, v, "ifte", "IFTE")) &&
+                literal_operands(b, l, i, fence, 3, ifte_p)) {
+                int first = n - 3 - ifte_p;
+                Val c = b->instrs[first].v, t = b->instrs[first + 1].v, e = b->instrs[first + 2].v;
+                b->n = first;
+                int guard = ifte_p ? -1 : cb_emit(b, (Instr){.kind = I_IFTE_GUARD, .st = st,
+                                                          .v = from_list(l), .a = (int)i});
                 compile_list(m, b, as_list(c), depth + 1);
                 int br = cb_emit(b, (Instr){.kind = I_BR});
                 compile_list(m, b, as_list(t), depth + 1);
                 int jmp = cb_emit(b, (Instr){.kind = I_JMP});
                 b->instrs[br].a = b->n;
                 compile_list(m, b, as_list(e), depth + 1);
-                b->instrs[guard].b = b->instrs[jmp].a = b->instrs[br].b = b->n;
+                b->instrs[jmp].a = b->instrs[br].b = b->n;
+                if (guard >= 0) b->instrs[guard].b = b->n;
                 fence = b->n;
                 continue;
             }
-            /* (c) (b) loop: c; leave when false; b; back to the start. */
-            if (can && i >= 2 && n < INLINE_MAX_OPS && n - fence >= 2 &&
-                is_default_wrapper(m, st, v, "loop", "LOOP") &&
-                pushed_list(b, n - 2) && pushed_list(b, n - 1) &&
-                b->instrs[n - 2].v == l->items[i - 2] &&
-                b->instrs[n - 1].v == l->items[i - 1]) {
-                Val c = b->instrs[n - 2].v, body = b->instrs[n - 1].v;
-                b->n -= 2;
-                int guard = cb_emit(b, (Instr){.kind = I_LOOP_GUARD, .st = st,
-                                            .v = from_list(l), .a = (int)i});
+            /* (c) (b) loop, or (c) (b) () LOOP: c; leave when false; b; back to the start. */
+            int loop_p = can ? is_primitive(st, "LOOP") : 0;
+            if (can && n < INLINE_MAX_OPS &&
+                (loop_p || is_default_wrapper(m, st, v, "loop", "LOOP")) &&
+                literal_operands(b, l, i, fence, 2, loop_p)) {
+                int first = n - 2 - loop_p;
+                Val c = b->instrs[first].v, body = b->instrs[first + 1].v;
+                b->n = first;
+                int guard = loop_p ? -1 : cb_emit(b, (Instr){.kind = I_LOOP_GUARD, .st = st,
+                                                          .v = from_list(l), .a = (int)i});
                 int top = b->n;
                 compile_list(m, b, as_list(c), depth + 1);
                 int br = cb_emit(b, (Instr){.kind = I_BRL});
                 compile_list(m, b, as_list(body), depth + 1);
                 cb_emit(b, (Instr){.kind = I_JMP, .a = top});
-                b->instrs[guard].b = b->instrs[br].a = b->instrs[br].b = b->n;
+                b->instrs[br].a = b->instrs[br].b = b->n;
+                if (guard >= 0) b->instrs[guard].b = b->n;
                 fence = b->n;
                 continue;
             }
             if (fold_literal_site(m, b, st, v, fence, can)) continue;
+            if (fuse_primitive_site(m, b, st, v, fence, can)) continue;
             cb_emit(b, (Instr){.kind = I_SITE, .st = st, .v = v});
             continue;
         }
@@ -944,6 +1002,8 @@ static Code *build_code(Machine *m, List *l) {
         if (ins->kind != I_SITE) continue;
         ins->tail = is_tail(c, i);
         int specialization = m->optimize_instrs ? wrapper_specialization(m, ins->st, ins->v) : H_COLD;
+        if (m->optimize_instrs && specialization == H_COLD)
+            specialization = primitive_specialization(ins->st);
         if (m->optimize_instrs && specialization == H_COLD && ins->st && ins->st->native &&
             !ins->st->len && !strcmp(ins->st->native->name, "REC"))
             specialization = H_REC;
@@ -1034,7 +1094,8 @@ static void run_loop(Machine *m) {
                     static const void *const T[H_COUNT] = {
                         &&L_COLD, &&L_PUSH, &&L_NOP, &&L_JMP, &&L_BR, &&L_DROP, &&L_ADD,
                         &&L_SUB, &&L_MUL, &&L_EQ, &&L_DIV, &&L_IDIV, &&L_PICKK, &&L_ROLLK,
-                        &&L_REC, &&L_REC0};
+                        &&L_REC, &&L_REC0, &&L_PADD, &&L_PSUB, &&L_PMUL, &&L_PDIV, &&L_PIDIV,
+                        &&L_PEQ, &&L_PDROP, &&L_PPICK, &&L_PROLL};
 #define NEXT() do { ins = &c->instrs[i]; goto *T[ins->hot]; } while (0)
 #define NUM2 (len >= 2 && is_num(it[len - 2]) && is_num(it[len - 1]))
 #define XY double x = as_num(it[len - 2]), y = as_num(it[len - 1])
@@ -1098,6 +1159,42 @@ static void run_loop(Machine *m) {
                 } while (0)
                 L_REC: NEED(1); RECJUMP(val_equal(lf->a, it[len - 1]), 1);
                 L_REC0: RECJUMP(is_list(lf->a) && as_list(lf->a)->len == 0, 0);
+                /* A primitive with its selector on top: only () runs here, where the current stack
+                   is the one held in locals (and is never locked); anything else, or a failed
+                   check, leaves the selector in place for the ordinary call. */
+#define DEFSEL(k) (len >= (k) && is_list(it[len - 1]) && !as_list(it[len - 1])->len)
+#define PNUM2 (DEFSEL(3) && is_num(it[len - 3]) && is_num(it[len - 2]))
+#define PXY double x = as_num(it[len - 3]), y = as_num(it[len - 2])
+#define PSET(t) do { it[len - 3] = from_num(t); len -= 2; i++; NEXT(); } while (0)
+#define PARITH(lbl, expr) lbl: { if (!PNUM2) goto L_COLD; PXY; double r = (expr); if (!isfinite(r)) goto L_COLD; PSET(r); }
+#define PDIVOP(lbl, fn) lbl: { if (!PNUM2) goto L_COLD; PXY; double r = fn(x, y); if (r != r) goto L_COLD; PSET(r); }
+/* k () PICK and k () ROLL: k must index the stack below k */
+#define PINDEX (DEFSEL(2) && is_int(it[len - 2]) && as_num(it[len - 2]) >= 0 && \
+                as_num(it[len - 2]) < (double)(len - 2))
+                PARITH(L_PADD, x + y)
+                PARITH(L_PSUB, x - y)
+                PARITH(L_PMUL, x * y)
+                PDIVOP(L_PDIV, bo_h_div)
+                PDIVOP(L_PIDIV, bo_h_idiv)
+                L_PEQ: {
+                    if (!DEFSEL(3)) goto L_COLD;
+                    PSET(val_equal(it[len - 3], it[len - 2]));
+                }
+                L_PDROP: if (!DEFSEL(2)) goto L_COLD; len -= 2; i++; NEXT();
+                L_PPICK: {
+                    if (!PINDEX) goto L_COLD;
+                    size_t k = (size_t)as_num(it[len - 2]);
+                    it[len - 2] = it[len - 3 - k];
+                    len--; i++; NEXT();
+                }
+                L_PROLL: {
+                    if (!PINDEX) goto L_COLD;
+                    size_t k = (size_t)as_num(it[len - 2]), pos = len - 3 - k;
+                    Val t = it[pos];
+                    memmove(&it[pos], &it[pos + 1], k * sizeof(Val));
+                    it[len - 3] = t;
+                    len -= 2; i++; NEXT();
+                }
                 L_COLD:
                     d->len = len;
                 }
@@ -1152,7 +1249,9 @@ static void run_loop(Machine *m) {
                     goto done;
                 }
                 case I_SPECIALIZED:
+                    /* put back the literals folded into the operation: k, then the () selector */
                     if (ins->a) spush(d, from_num((double)(ins->a - 1)));
+                    if (ins->b) spush(d, list_from(NULL, 0));
                     break;
                 default: break;
                 }
@@ -1437,11 +1536,12 @@ static int n_lexicon(Machine *m, Val *a) {
 }
 
 /* The selected stack stops existing and its values are lost (its Stack stays allocated: compiled
-   code points to it, and pushing to it again makes it exist again). The data stack and a locked
-   stack, which includes every primitive, cannot be deleted; the locked ones are refused before this. */
+   code points to it, and pushing to it again makes it exist again). The data stack, the stacks of
+   contexts, EXCEPTION and a locked stack, which includes every primitive, cannot be deleted; the
+   locked ones are refused before this. */
 static int n_delete(Machine *m, Val *a) {
     (void)a;
-    if (m->selected_default || is_context(m, m->selected))
+    if (m->selected_default || is_context(m, m->selected) || m->selected == m->exception)
         return bo_err1(m, "Permission-Error", NULL, m->selector);
     m->data->len = 0; /* the selected stack is current during the call */
     m->selected->exists = m->selected->native != NULL; /* a primitive's stack always exists */
@@ -3016,9 +3116,7 @@ void machine_init(Machine *m) {
         Val op = from_op(as_list(str_list(specializations[i].op)));
         stack_lookup(m, list_of1(op), 2)->invalidates_code = 1;
     }
-    m->exception = stack_lookup(m, list_of1(from_op(as_list(str_list("EXCEPTION")))), 2);
-    m->diagnostics = stack_lookup(m, list_of1(from_op(as_list(str_list("DIAGNOSTICS")))), 1);
-    m->diagnostics->locked = 1;
+    m->exception = stack_lookup(m, list_of1(from_op(as_list(str_list("EXCEPTION")))), 1);
     m->root = stack_lookup(m, list_of1(from_op(as_list(str_list(ROOT_NAME)))), 1);
     m->data = m->root;
     m->optimize_instrs = !getenv("BO_NO_OP_OPTIMIZATIONS");

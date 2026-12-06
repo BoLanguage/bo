@@ -10,9 +10,10 @@ PUSH
 
 ;isunit ( X -- 1|0 ) whether X is a unit
     (
-        (unittype drop 1)
-        (drop drop 0)
-    catch
+        (0 pick type 1 =)
+        ((0 pick () =) (drop 0) (unconsl drop () =) ifte)
+        (drop 0)
+    ifte
     )
     (isunit)
 PUSH
@@ -31,7 +32,7 @@ PUSH
     (
         (0 pick () =)
         (drop 1)
-        ((unittype 2 =) (drop drop 0) catch)
+        ((0 pick isunit) (unittype 2 =) (drop 0) ifte)
     ifte
     )
     (isselector)

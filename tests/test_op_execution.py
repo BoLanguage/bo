@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from python.bo.lower import lower_op_forms
-from python.bo.machine import AbortSignal, Machine, OP_DIAGNOSTICS_KEY
+from python.bo.machine import AbortSignal, Machine
 from python.bo.values import Op, from_str
 
 
@@ -718,17 +718,14 @@ class OpSourceExecution(unittest.TestCase):
         self.assertEqual(error[:3], [[Op("Domain-Error")], [Op("DIV")], [1, 0]])
         self.assertEqual(error[3:], [from_str("tests/include_failure.bo"), 2])
         self.assertEqual(data[:2] + data[3:], [1, 0, 1, 0])
-        self.assertEqual(self.machine.stacks[OP_DIAGNOSTICS_KEY], [error])
 
     def test_catch_around_nested_includes_and_rethrow_keep_the_original_error(self):
         self.assertTrue(self.execute(
-            '(("tests/include_nested.bo" () INCLUDE) (rethrow) catch) (drop 5) catch '
+            '(("tests/include_nested.bo" () INCLUDE) (rethrow) catch) () catch '
             '(NESTED-AFTER) DEPTH', "outer.bo", 7))
         data = self.machine.data
-        self.assertEqual(data[-2:], [5, 0])
-        diagnostics = self.machine.stacks[OP_DIAGNOSTICS_KEY]
-        self.assertEqual(len(diagnostics), 1)
-        self.assertEqual(diagnostics[0][3:], [from_str("tests/include_failure.bo"), 2])
+        self.assertEqual(data[-1], 0)
+        self.assertEqual(data[-2][3:], [from_str("tests/include_failure.bo"), 2])
 
     def test_include_runtime_errors_without_a_catch_reach_the_exception_handler_and_resume(self):
         self.assertTrue(self.execute('(drop 1 (HANDLED) PUSH) (EXCEPTION) PUSH '

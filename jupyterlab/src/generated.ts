@@ -357,6 +357,7 @@ export const adapterNames = new Set<string>([
   "trunc",
   "round",
   "sqrt",
+  "inline",
   "nop",
   "dup",
   "over",

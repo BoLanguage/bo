@@ -59,7 +59,7 @@ Definitions live on named stacks: `(1 +) (succ) PUSH` defines `succ`, and `(succ
 
 A stack can hold data as well as definitions, and `PUSH` stores exactly what it is given: `5 (X) PUSH` stores the number `5`, `(5) (Y) PUSH` the list `(5)`. Calling an op evaluates its top, and a number evaluates to itself, so both ops leave `5` (as `5` and `(5) apply` do), but `(X) TOP` copies `5` and `(Y) TOP` copies `(5)`. Use a number for a variable or a counter (a value updated with `POP`/`PUSH` or `@`), and a list for a definition, including a constant such as `(3.14) (pi) PUSH`: code that reads it with `TOP` can extend it (`(pi) TOP (2 *) append`), and it can later become a computation (`(355 113 /)`) without changing what `TOP` returns. To keep a list as data without running it when the op is called, wrap it once more (`((1 2 3)) (data) PUSH`).
 
-A named stack comes into existence when something is pushed to it or it is selected by a primitive. `EXISTS` reports whether it does: `(X) EXISTS` is 0 for a stack never used and 1 for `ROOT` and the stack of every primitive. `CLEAR` only empties a stack, which continues to exist (as the default stack does, empty or not), while `DELETE` removes it: `10 (X) PUSH (X) DELETE (X) EXISTS` leaves 0, and pushing to `X` again creates it anew. The default stack `()`, `ROOT`, the stacks of running contexts and locked stacks, which include every primitive's, cannot be deleted (`Permission-Error`). `DEPTH` is 0 for a stack that holds nothing, whether it is empty or does not exist, so only `EXISTS` tells them apart. `LOCKED` reports whether a stack is locked: every primitive's is, for good (`UNLOCK` raises `Permission-Error`), and `LOCK` locks any other; the default stack and a missing stack are not, and `() LOCK` raises `Permission-Error`. `LEXICON` lists every op that has a stack, in order of name, so for instance `DELETE` or `CLEAR` can be mapped over a selection of them. 
+A named stack comes into existence when something is pushed to it or it is selected by a primitive. `EXISTS` reports whether it does: `(X) EXISTS` is 0 for a stack never used and 1 for `ROOT`, `EXCEPTION` and the stack of every primitive. `CLEAR` only empties a stack, which continues to exist (as the default stack does, empty or not), while `DELETE` removes it: `10 (X) PUSH (X) DELETE (X) EXISTS` leaves 0, and pushing to `X` again creates it anew. The default stack `()`, `ROOT`, `EXCEPTION`, the stacks of running contexts and locked stacks, which include every primitive's, cannot be deleted (`Permission-Error`). `DEPTH` is 0 for a stack that holds nothing, whether it is empty or does not exist, so only `EXISTS` tells them apart. `LOCKED` reports whether a stack is locked: every primitive's is, for good (`UNLOCK` raises `Permission-Error`), and `LOCK` locks any other; the default stack and a missing stack are not, and `() LOCK` raises `Permission-Error`. `LEXICON` lists every op that has a stack, in order of name, so for instance `DELETE` or `CLEAR` can be mapped over a selection of them. 
 
 ## Ops as data
 
@@ -81,7 +81,7 @@ Bo has one shared namespace of ops for the definitions that a program makes publ
 
 - **Primitives** are uppercase ops made of letters and digits, never symbols (`ADD`, `PUSH`, `IFTE`). They require a stack selector.
 
-- **Kernel stacks** are uppercase ops whose stacks the runtime creates and uses: `ROOT`, `EXCEPTION`, `DIAGNOSTICS`. They are not primitives and take no selector.
+- **Kernel stacks** are uppercase ops whose stacks the runtime creates and uses: `ROOT` (the root stack, initially empty) and `EXCEPTION` (the error handler, initially not defined). They are not primitives and take no selector.
 
 - **Library ops** are lowercase (`dup`, `map`, `emit`) and act on the default stack. Symbolic names (`+`, `<=`, `//`) are lowercase-style wrappers too.
 
@@ -144,7 +144,7 @@ An error is a list `(KIND WHERE DATA SOURCE LINE)`. `KIND` and `WHERE` are selec
 10 20 (1 + 99 x) (drop) try     ; 10 20
 ```
 
-`throw` raises `Type-Error` unless the kind is a unit containing an op. See [errors](errors.md) for the kinds the kernel raises.
+`throw` raises `Type-Error` unless the kind is a unit containing an op. An error that nothing catches stops the program, unless a handler is pushed on the kernel stack `EXCEPTION`: it then runs where the error happened, and the program goes on after the op that failed. See [errors](errors.md) for the kinds the kernel raises and for [`EXCEPTION`](errors.md#uncaught-errors-exception).
 
 ## Library
 

@@ -78,7 +78,7 @@
       "type": "primitive",
       "effect": "D: (s --), S: (... --)",
       "stack": "`S` (named `s`)",
-      "description": "On `S`, remove the stack itself, so that `EXISTS` reports 0 for it and its values are lost; pushing to it again creates it anew. The current stack, `ROOT`, a stack that a running `APPLY` returns to, and locked stacks, which include every primitive, cannot be deleted (`Permission-Error`). `CLEAR` only empties a stack, which then continues to exist."
+      "description": "On `S`, remove the stack itself, so that `EXISTS` reports 0 for it and its values are lost; pushing to it again creates it anew. The current stack, `ROOT`, `EXCEPTION`, a stack that a running `APPLY` returns to, and locked stacks, which include every primitive, cannot be deleted (`Permission-Error`). `CLEAR` only empties a stack, which then continues to exist."
     },
     {
       "name": "LOCK",
@@ -486,7 +486,7 @@
       "type": "primitive",
       "effect": "D: (s --), S: (SETUP BODY CATCHER CLEANUP -- ...)",
       "stack": "`S` (named `s`)",
-      "description": "With `S` as the current stack (as for `APPLY`), run `SETUP` and `BODY`, then `CLEANUP`; after a body error, run `CATCHER` after cleanup."
+      "description": "With `S` as the current stack (as for `APPLY`), run `SETUP` and `BODY`, then `CLEANUP`; after a body error, run `CATCHER` after cleanup, with the error on top. If `CLEANUP` fails too, its error propagates instead and `CATCHER` does not run."
     },
     {
       "name": "THROW",

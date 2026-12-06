@@ -32,7 +32,7 @@ Kernel primitives are ops with plain uppercase names made of letters and digits 
 |---|---|---|---|---|
 | `ABORT` | primitive | `D: (s --), S: ( -- )` | `D` (default) | Abandon the current top-level run. |
 | `APPLY` | primitive | `D: (s --), S: (L -- ...)` | `S` (named `s`) | Execute the elements of list `L` in order with `S` as the current stack: numbers and lists are pushed onto `S`, and `()` inside `L` (in the default-stack wrappers too) selects `S`. When `L` ends, or an error unwinds it, the stack that was current is current again. With `()`, `L` runs on the current stack. |
-| `CALL` | primitive | `D: (s --), S: (SETUP BODY CATCHER CLEANUP -- ...)` | `S` (named `s`) | With `S` as the current stack (as for `APPLY`), run `SETUP` and `BODY`, then `CLEANUP`; after a body error, run `CATCHER` after cleanup. |
+| `CALL` | primitive | `D: (s --), S: (SETUP BODY CATCHER CLEANUP -- ...)` | `S` (named `s`) | With `S` as the current stack (as for `APPLY`), run `SETUP` and `BODY`, then `CLEANUP`; after a body error, run `CATCHER` after cleanup, with the error on top. If `CLEANUP` fails too, its error propagates instead and `CATCHER` does not run. |
 | `EXIT` | primitive | `D: (s --), S: (C -- )` | `S` (named `s`) | On `S`, terminate with integer exit status `C` from 0 through 255. |
 | `IFTE` | primitive | `D: (s --), S: (I T E -- ...)` | `S` (named `s`) | With `S` as the current stack (as for `APPLY`), execute `I`, then execute `T` if its result is positive or `E` otherwise. |
 | `LAMBDA` | primitive | `D: (P s --), S: ( -- )` | `D` (default) | Run the program `P` in a frame labelled by `s`. The selector is a *virtual* stack selector, a unit containing an op or `()`: it works as a label that is only compared, and no stack is ever created or touched. Inside `P`, `REC` with the same selector runs `P` again. The frame is dropped when `P` ends or an error unwinds it. |
@@ -95,7 +95,7 @@ Kernel primitives are ops with plain uppercase names made of letters and digits 
 | Name | Type | Effect | Stack | Description |
 |---|---|---|---|---|
 | `CLEAR` | primitive | `D: (s --), S: (... --)` | `S` (named `s`) | On `S`, remove all values. |
-| `DELETE` | primitive | `D: (s --), S: (... --)` | `S` (named `s`) | On `S`, remove the stack itself, so that `EXISTS` reports 0 for it and its values are lost; pushing to it again creates it anew. The current stack, `ROOT`, a stack that a running `APPLY` returns to, and locked stacks, which include every primitive, cannot be deleted (`Permission-Error`). `CLEAR` only empties a stack, which then continues to exist. |
+| `DELETE` | primitive | `D: (s --), S: (... --)` | `S` (named `s`) | On `S`, remove the stack itself, so that `EXISTS` reports 0 for it and its values are lost; pushing to it again creates it anew. The current stack, `ROOT`, `EXCEPTION`, a stack that a running `APPLY` returns to, and locked stacks, which include every primitive, cannot be deleted (`Permission-Error`). `CLEAR` only empties a stack, which then continues to exist. |
 | `DEPTH` | primitive | `D: (s -- n), S: (... -- ...)` | `D`<->`S` (cross-stack) | Count the values on `S` and push the count onto `D`. The count is also 0 for an op that has no stack (`EXISTS` tells it apart from an empty one) and for a primitive, whose stack holds no values. |
 | `DROP` | primitive | `D: (s --), S: (A -- )` | `S` (named `s`) | On `S`, remove the top value. |
 | `EXISTS` | primitive | `D: (s -- 1\|0), S: ( -- )` | `D`<->`S` (cross-stack) | Report whether `S` exists, without creating it. |
@@ -151,7 +151,7 @@ Every stack selector must be `()` or a unit containing an op; other values raise
 
 ### Execution and control
 
-`PARALLEL` is the kernel primitive for `parallel`. Each worker starts with an otherwise empty data stack, with its input item on top, and runs `q` with a copy of the current named stacks and op definitions. The result `R` is a list of the workers' final data stacks, so a one-result callback produces one-element lists inside `R`. Named-stack changes made by a worker are private and discarded. If multiple workers fail, the error from the earliest input item is rethrown and recorded once. An empty input list returns an empty result list. Workers run in separate OS processes; worker startup makes this most useful for coarse-grained work. A worker that aborts or exits is reported as `Evaluation-Error` at `PARALLEL`. External side effects such as stream writes are not isolated and may occur in any order.
+`PARALLEL` is the kernel primitive for `parallel`. Each worker starts with an otherwise empty data stack, with its input item on top, and runs `q` with a copy of the current named stacks and op definitions. The result `R` is a list of the workers' final data stacks, so a one-result callback produces one-element lists inside `R`. Named-stack changes made by a worker are private and discarded. If multiple workers fail, the error from the earliest input item is rethrown. An empty input list returns an empty result list. Workers run in separate OS processes; worker startup makes this most useful for coarse-grained work. A worker that aborts or exits is reported as `Evaluation-Error` at `PARALLEL`. External side effects such as stream writes are not isolated and may occur in any order.
 
 `ifte` plus recursion is sufficient for other control flow (loops, switch, ...).
 

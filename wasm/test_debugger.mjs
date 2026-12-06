@@ -160,12 +160,10 @@ test("clearStacks empties the program's stacks and restores library stacks it ch
     assert.equal(bo.eval("5 inc"), false, "the program's own ops are gone");
 });
 
-test("clearStacks also empties DIAGNOSTICS and unlocks the program's own locked stacks", async () => {
+test("clearStacks unlocks the program's own locked stacks", async () => {
     const { bo } = await create();
-    bo.eval("(1 0 /) () catch drop (1) (MINE) PUSH (MINE) LOCK");
-    assert.equal(bo.stack("DIAGNOSTICS").depth, 1);
+    bo.eval("(1) (MINE) PUSH (MINE) LOCK");
     bo.clearStacks();
-    assert.equal(bo.stack("DIAGNOSTICS").depth, 0);
     assert.equal(bo.eval("(5) (MINE) PUSH"), true, "the stack can be used again");
     assert.equal(bo.stack("MINE").depth, 1);
 });
@@ -174,7 +172,7 @@ test("stacks report whether they are locked", async () => {
     const { bo } = await create();
     bo.eval("(1) (MINE) PUSH (1 0 /) () catch drop");
     assert.equal(bo.stack("MINE").locked, false);
-    assert.equal(bo.stack("DIAGNOSTICS").locked, true);
+    assert.equal(bo.stack("ADD").locked, true, "a primitive's stack");
     bo.eval("(MINE) LOCK");
     assert.equal(bo.stack("MINE").locked, true);
     assert.equal(bo.state().stacks.find((s) => s.name === "MINE").locked, true);
@@ -197,7 +195,6 @@ test("uncaught errors, exit and reading errors end the program", async () => {
     bo.debug.load("1 2\n1 0 /\n99");
     assert.equal(bo.debug.run(), "error");
     assert.match(out.stderr, /Uncaught Exception -- stdin:2 Domain-Error \(DIV\)/);
-    assert.equal(bo.state().stacks.find((s) => s.name === "DIAGNOSTICS").origin, "user");
     assert.equal(bo.debug.load("1"), true, "a new program can be loaded after an error");
     bo.debug.run();
 

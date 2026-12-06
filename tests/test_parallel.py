@@ -2,7 +2,7 @@ import contextlib
 import io
 import unittest
 
-from python.bo.machine import Machine, OP_DIAGNOSTICS_KEY
+from python.bo.machine import Machine
 from python.bo.values import Op, canon, from_str
 
 
@@ -49,13 +49,13 @@ class ParallelTests(unittest.TestCase):
         )
         self.assertEqual(machine.data, [[[1, 1], [2, 1]], []])
 
-    def test_worker_error_is_rethrown_and_recorded_once(self):
+    def test_worker_error_is_rethrown(self):
         machine = self.run_bo(
             "((1 0) (1 swap /) parallel) () catch"
         )
         error = machine.data[0]
         self.assertEqual(error[:2], [[Op("Domain-Error")], [Op("DIV")]])
-        self.assertEqual(machine.stacks[OP_DIAGNOSTICS_KEY], [error])
+        self.assertEqual(len(machine.data), 1)
 
     def test_worker_exit_becomes_parallel_error(self):
         machine = self.run_bo("((1) (0 exit) parallel) () catch")

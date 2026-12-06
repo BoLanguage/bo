@@ -2,6 +2,21 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read for their banner and `--version`.
 
+## 0.7.0 (2026-12-06)
+
+- The C runtime now specializes primitives called directly, as it does their wrappers, with no guard since they cannot change: `ADD`, `SUB`, `MUL`, `DIV`, `IDIV`, `EQUAL`, `DROP`, `PICK` and `ROLL` with the `()` selector run in the fast loop (a `()` and a small literal `k` written just before them fold into the operation), and literal `(c) (t) (e) () IFTE` and `(c) (b) () LOOP` compile to jumps. Code written with primitives, such as the output of an inliner, now runs as fast as code written with wrappers (recursive Fibonacci of 32 written with primitives: 2.24 s before, 0.42 s now).
+
+- Added `inline` ( L -- L' ) in the new module `include/optimization.bo`, loaded by `std.bo`: a copy of a program with the current definitions of its ops written in their place, recursively, down to primitives, so `(fib) TOP inline (fib) PUSH` saves a call for every op `fib` uses (recursive Fibonacci of 32: 1.45 s before, 0.33 s inlined). Ops whose stack holds a number or nothing stay, as does an op met again inside its own expansion; nested lists are expanded as code, except selectors. The copy keeps the definitions it was made with.
+
+- Breaking: the kernel stack `DIAGNOSTICS` is gone. It recorded every raised error, even one a `catch` handled, and nothing ever removed them, so a program that used `catch` routinely (as `isunit`, `isselector` and `constraint.bo`'s search did) made it grow without bound. Errors are values: `catch` and `call` hand them to their handler, and the `EXCEPTION` handler receives the ones nothing catches. A `call` whose body and cleanup both fail propagates the cleanup's error, as before; the body's error, which only `DIAGNOSTICS` kept, is lost. The Python `Machine.execute_result` takes the error of a failed run from the new `last_error` attribute.
+
+- The kernel stack `EXCEPTION` now exists from the start, empty and unlocked, so `(EXCEPTION) EXISTS` is 1 and `lexicon` lists it, and `DELETE` refuses it with `Permission-Error`, as it refuses `ROOT`. Before, it existed only once a handler was pushed, and could be deleted.
+
+- Documented the `EXCEPTION` handler for errors that nothing catches (`doc/errors.md`): it runs where the error happened, on the stack that was current, and the program then goes on after the op that failed.
+
+- `isunit` and `isselector` no longer raise and catch an error to answer 0 for a value that is not a unit, which made every such call allocate and unwind an error (an `inline` of a recursive Fibonacci did it 36 times).
+
+
 ## 0.6.0 (2026-12-05)
 
 - Breaking: primitives are now locked for good. `UNLOCK` on a primitive's stack, such as `(ADD) UNLOCK`, raises `Permission-Error`, so no definition can shadow a primitive any more (before, `(ADD) UNLOCK (+) (ADD) PUSH` made `1 2 +` call itself forever, and every library op built on `ADD` changed with it). Redefine the default-stack wrapper instead (`+`, `add`, `drop`, ...), which stays an ordinary definition. The C runtime no longer tracks primitive stacks as dependencies of its compiled specializations, since they cannot change.

@@ -57,9 +57,9 @@ const BLOCKED = [
     [/(^|[\s()])reveal($|[\s()])/, "`reveal` is not available here. Call give_up if you want to stop and see the answer."],
 ];
 
-/** The visible stacks as the model reads them: the default stack, then any stack the model made (not the error report). */
+/** The visible stacks as the model reads them: the default stack, then any stack the model made. */
 export function describeStacks(stacks) {
-    return (stacks ?? []).filter(({ name, depth }) => name === "" || (depth > 0 && name !== "DIAGNOSTICS"))
+    return (stacks ?? []).filter(({ name, depth }) => name === "" || depth > 0)
         .map(({ name, items, depth }) => `${name === "" ? "Stack" : `Stack "${name}"`}: (${items.map(([, value]) => value).join(" ")}${depth > items.length ? " …" : ""})`)
         .join("\n");
 }
