@@ -4,6 +4,7 @@
 static List *all_lists;
 size_t heap_alloc;
 size_t heap_gc_at = 32u << 20;
+uint64_t gc_count;
 static size_t heap_live;
 
 /* Small lists (capacity up to POOL_MAX, which includes every slice header) come from
@@ -189,13 +190,28 @@ static TraceFrame *code_traces(Code *c) {
     return (TraceFrame *)&c->instrs[c->n + 1];
 }
 
+static Region *code_regions(Code *c) {
+    return (Region *)((char *)&c->instrs[c->n + 1] + (size_t)c->trace_count * sizeof(TraceFrame));
+}
+
 static size_t code_size(Code *c) {
     return sizeof(Code) + ((size_t)c->n + 1) * sizeof(Instr) +
-           (size_t)c->trace_count * sizeof(TraceFrame);
+           (size_t)c->trace_count * sizeof(TraceFrame) +
+           (c->region_count ? (size_t)c->region_count * sizeof(Region) +
+                                  ((size_t)c->n + 1) * sizeof(int) : 0);
 }
 
 /* Called only at the interpreter's safe point, so every live value is reachable from
    the data stack, the named stacks, the control stack or the explicit root vector. */
+void stack_add_dep(Stack *s, Code *c) {
+    if (s->deps_len && s->deps[s->deps_len - 1] == c) return;
+    if (s->deps_len == s->deps_cap) {
+        s->deps_cap = s->deps_cap ? s->deps_cap * 2 : 4;
+        s->deps = realloc(s->deps, s->deps_cap * sizeof *s->deps);
+    }
+    s->deps[s->deps_len++] = c;
+}
+
 void gc_collect(Machine *m) {
     mark_stack(m->data);
     for (size_t b = 0; b < m->tcap; b++)
@@ -221,6 +237,10 @@ void gc_collect(Machine *m) {
             for (int i = 0; i < c->n; i++)
                 if (c->instrs[i].kind == I_INLINE_GUARD)
                     mark_val(c->instrs[i].expected);
+            for (int r = 0; r < c->region_count; r++) {
+                mark_val(code_regions(c)[r].expected);
+                mark_val(code_regions(c)[r].site.v);
+            }
         }
     }
     size_t live = 0;
@@ -250,5 +270,13 @@ void gc_collect(Machine *m) {
     }
     heap_live = live;
     heap_alloc = 0;
+    gc_count++;
+    /* code may have been freed: the stacks' lists of the code depending on them are made again */
+    for (size_t b = 0; b < m->tcap; b++)
+        for (Stack *s = m->table[b]; s; s = s->chain) s->deps_len = 0;
+    for (List *l = all_lists; l; l = l->next)
+        for (Code *c = l->code; c; c = c->prev)
+            if (c->epoch != CODE_INVALID)
+                for (int r = 0; r < c->region_count; r++) stack_add_dep(code_regions(c)[r].st, c);
     heap_gc_at = live > (32u << 20) ? live : (32u << 20);
 }

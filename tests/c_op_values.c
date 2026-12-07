@@ -1,5 +1,6 @@
 #include "bo.h"
 #include <assert.h>
+#include <time.h>
 
 static Val wu(const char *name) { return list_of1(from_op(as_list(str_list(name)))); }
 
@@ -383,6 +384,9 @@ static void check_selected_stack_invalidation(const char *directory, const char 
     assert(!remove(path));
 }
 
+static int inline_guard_count(Code *code);
+static int guard_instr_count(Code *code);
+
 static void check_warmed_redefinition(Machine *m) {
     m->data->len = 0;
     run(m, "(1) (OPT-VALUE) PUSH () (OPT-MUTATE) PUSH "
@@ -397,10 +401,7 @@ static void check_warmed_redefinition(Machine *m) {
     Code *caller = direct_op_code(m, "OPT-CALL");
     int trace_count = caller->trace_count;
     assert((trace_count != 0) == !!m->optimize_instrs);
-    int inline_guards = 0;
-    for (int i = 0; i < caller->n; i++)
-        inline_guards += caller->instrs[i].kind == I_INLINE_GUARD;
-    assert((inline_guards != 0) == !!m->optimize_instrs);
+    assert((inline_guard_count(caller) != 0) == !!m->optimize_instrs);
     run(m, "((2) (OPT-VALUE) PUSH) (OPT-MUTATE) PUSH OPT-CALL");
     assert(m->data->len == 2 && as_num(m->data->items[0]) == 1
            && as_num(m->data->items[1]) == 2);
@@ -413,6 +414,16 @@ static void check_warmed_redefinition(Machine *m) {
     assert(m->data->len == 2 && as_num(m->data->items[0]) == 1
            && as_num(m->data->items[1]) == 1);
     m->data->len = 0;
+    /* The first change to a definition expanded without a guard made the caller stale: it was
+       rebuilt once, with guards, as the definition is volatile now. Later changes keep it. */
+    Code *guarded = direct_op_code(m, "OPT-CALL");
+    if (m->optimize_instrs) {
+        assert(guarded != caller && guard_instr_count(guarded) > 0);
+        assert(guarded->trace_count == trace_count);
+    } else {
+        assert(guarded == caller);
+    }
+    caller = guarded;
     gc_collect(m);
     assert(direct_op_code(m, "OPT-CALL") == caller);
     assert(caller->trace_count == trace_count);
@@ -435,12 +446,31 @@ static void check_warmed_redefinition(Machine *m) {
     assert(rebuilt->prev == NULL);
 }
 
-static int inline_guard_count(Code *code) {
+/* guard instructions: expanded calls of definitions that changed after being expanded */
+static int guard_instr_count(Code *code) {
     int guards = 0;
     assert(code);
     for (int i = 0; i < code->n; i++)
         guards += code->instrs[i].kind == I_INLINE_GUARD;
     return guards;
+}
+
+/* expanded calls: guarded, or unguarded regions (no instruction) */
+static int inline_guard_count(Code *code) {
+    return guard_instr_count(code) + code->region_count;
+}
+
+/* the items of the definitions expanded in code */
+static int expanded_item_count(Code *code) {
+    int items = 0;
+    for (int i = 0; i < code->n; i++)
+        if (code->instrs[i].kind == I_INLINE_GUARD)
+            items += (int)as_list(code->instrs[i].expected)->len;
+    Region *regions = (Region *)((char *)&code->instrs[code->n + 1] +
+                                 (size_t)code->trace_count * sizeof(TraceFrame));
+    for (int r = 0; r < code->region_count; r++)
+        items += (int)as_list(regions[r].expected)->len;
+    return items;
 }
 
 static int pause_inline_test(Machine *m, Val *args) {
@@ -468,7 +498,7 @@ static void check_inline_limits(Machine *m) {
         Code *code = direct_op_code(m, "LIMIT-CALL");
         int guards = m->optimize_instrs && items == 32;
         assert(inline_guard_count(code) == guards);
-        assert(code->n == (guards ? 33 : 1));
+        assert(code->n == (guards ? 32 + guard_instr_count(code) : 1));
     }
 
     run(m, "(LIMIT-LEAF) POP () DROP");
@@ -487,7 +517,7 @@ static void check_inline_limits(Machine *m) {
         assert(m->data->len == (size_t)calls * 32);
         Code *code = direct_op_code(m, "LIMIT-BUDGET");
         assert(inline_guard_count(code) == (m->optimize_instrs ? 8 : 0));
-        assert(code->n == (m->optimize_instrs ? 264 + calls - 8 : calls));
+        assert(code->n == (m->optimize_instrs ? 256 + guard_instr_count(code) + calls - 8 : calls));
         if (calls == 9) {
             m->data->len = 0;
             run(m, "(9) (LIMIT-LEAF) PUSH LIMIT-BUDGET");
@@ -504,11 +534,10 @@ static void check_inline_limits(Machine *m) {
     assert(m->data->len == 18 * 32);
     Code *nested = direct_op_code(m, "LIMIT-NESTED-CALL");
     assert(inline_guard_count(nested) == (m->optimize_instrs ? 9 : 0));
-    int expanded_items = 0;
-    for (int i = 0; i < nested->n; i++)
-        if (nested->instrs[i].kind == I_INLINE_GUARD)
-            expanded_items += (int)as_list(nested->instrs[i].expected)->len;
-    assert(expanded_items <= 256 && nested->n == 2 + expanded_items);
+    /* two calls stay calls; each expanded op becomes its body, plus a guard if it has one */
+    int expanded_items = expanded_item_count(nested);
+    assert(nested->n == 2 + expanded_items - inline_guard_count(nested) +
+                        guard_instr_count(nested));
     assert(nested->trace_count == inline_guard_count(nested));
 
     for (int depth = 6; depth <= 7; depth++) {
@@ -531,7 +560,7 @@ static void check_inline_limits(Machine *m) {
         Code *code = direct_op_code(m, name);
         int guards = m->optimize_instrs && depth == 6 ? 6 : 0;
         assert(inline_guard_count(code) == guards);
-        assert(code->n == guards + 1);
+        assert(code->n == guard_instr_count(code) + 1);
     }
 
     static const Native pause = {"LIMIT-PAUSE", 0, 1, pause_inline_test};
@@ -548,12 +577,13 @@ static void check_inline_limits(Machine *m) {
         Code *code = direct_op_code(m, "LIMIT-CYCLE");
         int guards = m->optimize_instrs ? mutual + 1 : 0;
         assert(inline_guard_count(code) == guards);
-        assert(code->n == guards + 2 && code->instrs[code->n - 1].kind == I_SITE);
+        assert(code->n == guard_instr_count(code) + 2 && code->instrs[code->n - 1].kind == I_SITE);
         m->ctl_len = depth;
         m->paused = 0;
     }
 
-    /* nested lists are inlined only as operands of literal control flow compiled to jumps */
+    /* nested lists compile to jumps as operands of literal control flow, and are pushed as data
+       otherwise: neither keeps a definition out */
     run(m, "((1) (11) (22) ifte) (LIMIT-BRANCH) PUSH ((7) (8) (9) drop drop) (LIMIT-DATA) PUSH "
            "(LIMIT-BRANCH LIMIT-DATA) (LIMIT-CONTROL) PUSH");
     m->data->len = 0;
@@ -562,11 +592,28 @@ static void check_inline_limits(Machine *m) {
     Code *control = direct_op_code(m, "LIMIT-CONTROL");
     int branches = 0;
     for (int i = 0; i < control->n; i++) branches += control->instrs[i].kind == I_BR;
-    assert(inline_guard_count(control) == (m->optimize_instrs ? 1 : 0));
+    assert(inline_guard_count(control) == (m->optimize_instrs ? 2 : 0));
     assert(branches == (m->optimize_instrs ? 1 : 0));
-    assert(control->instrs[control->n - 1].kind == I_SITE);
+    assert(control->instrs[control->n - 1].kind == (m->optimize_instrs ? I_SPECIALIZED : I_SITE));
 
-    /* control flow inlined at the depth limit could not compile to jumps: its chain stays calls */
+    /* a pure primitive does not keep a definition out: it runs in place, as an ordinary call */
+    run(m, "(() UNIT () UNCONSL) (LIMIT-LEAF-UNIT) PUSH (5 LIMIT-LEAF-UNIT) (LIMIT-LEAF-CALL) PUSH");
+    m->data->len = 0;
+    run(m, "LIMIT-LEAF-CALL");
+    assert(m->data->len == 2 && is_list(m->data->items[0]) && !as_list(m->data->items[0])->len &&
+           is_list(m->data->items[1]) && as_list(m->data->items[1])->len == 1 &&
+           as_num(as_list(m->data->items[1])->items[0]) == 5); /* () (5): the head as a unit */
+    Code *leaf = direct_op_code(m, "LIMIT-LEAF-CALL");
+    assert(inline_guard_count(leaf) == (m->optimize_instrs ? 1 : 0));
+    int leaf_sites = 0;
+    for (int i = 0; i < leaf->n; i++)
+        leaf_sites += leaf->instrs[i].kind == I_SITE && leaf->instrs[i].st &&
+                      leaf->instrs[i].st->native;
+    assert(leaf_sites == (m->optimize_instrs ? 2 : 0));
+    m->data->len = 0;
+
+    /* control flow adds no expansion depth: at the end of a chain of six, it still compiles to
+       jumps (it did not when the depth limit counted it) */
     for (int depth = 5; depth <= 6; depth++) {
         assert(snprintf(source, sizeof source, "((1) (12) (0) ifte) (LIMIT-J%d-0) PUSH", depth)
                < (int)sizeof source);
@@ -585,8 +632,54 @@ static void check_inline_limits(Machine *m) {
         run(m, source);
         assert(m->data->len == 1 && as_num(m->data->items[0]) == 12);
         Code *code = direct_op_code(m, name);
-        assert(inline_guard_count(code) == (m->optimize_instrs && depth == 5 ? 5 : 0));
+        assert(inline_guard_count(code) == (m->optimize_instrs ? depth : 0));
+        int branches = 0;
+        for (int i = 0; i < code->n; i++) branches += code->instrs[i].kind == I_BR;
+        assert(branches == (m->optimize_instrs ? 1 : 0));
     }
+
+    /* Literal control flow nested inside one definition compiles to jumps down to the nesting
+       limit: the definition's body compiles at nesting 1 and its k-th nested ifte at k, which must
+       stay below 16. One level deeper, the innermost operands would be data, so the definition
+       stays a call. */
+    for (int levels = 15; levels <= 16; levels++) {
+        size_t used = (size_t)snprintf(source, sizeof source, "(");
+        for (int i = 0; i < levels; i++)
+            used += (size_t)snprintf(source + used, sizeof source - used, "(1) (");
+        used += (size_t)snprintf(source + used, sizeof source - used, "13");
+        for (int i = 0; i < levels; i++)
+            used += (size_t)snprintf(source + used, sizeof source - used, ") (0) ifte");
+        assert(snprintf(source + used, sizeof source - used,
+                        ") (LIMIT-NEST-%d) PUSH (LIMIT-NEST-%d) (LIMIT-NEST-CALL-%d) PUSH "
+                        "LIMIT-NEST-CALL-%d", levels, levels, levels, levels)
+               < (int)(sizeof source - used));
+        m->data->len = 0;
+        run(m, source);
+        assert(m->data->len == 1 && as_num(m->data->items[0]) == 13);
+        assert(snprintf(name, sizeof name, "LIMIT-NEST-CALL-%d", levels) < (int)sizeof name);
+        Code *code = direct_op_code(m, name);
+        assert(inline_guard_count(code) == (m->optimize_instrs && levels == 15 ? 1 : 0));
+    }
+
+    /* Each level calls the one below 32 times. The eligibility check of a site that reaches the
+       top would visit 32^5 definitions: its build gives up instead, and the site stays a call. */
+    run(m, "(1 () DROP) (LIMIT-W0) PUSH");
+    for (int level = 1; level <= 5; level++) {
+        size_t used = (size_t)snprintf(source, sizeof source, "(");
+        for (int i = 0; i < 32; i++)
+            used += (size_t)snprintf(source + used, sizeof source - used, "LIMIT-W%d ", level - 1);
+        assert(snprintf(source + used, sizeof source - used, ") (LIMIT-W%d) PUSH", level)
+               < (int)(sizeof source - used));
+        run(m, source);
+    }
+    struct timespec start, end;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    m->data->len = 0;
+    run(m, "((0) (LIMIT-W5) () ifte 7) (LIMIT-WIDE) PUSH LIMIT-WIDE");
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    assert(m->data->len == 1 && as_num(m->data->items[0]) == 7);
+    assert(inline_guard_count(direct_op_code(m, "LIMIT-WIDE")) == 0);
+    assert((double)(end.tv_sec - start.tv_sec) + (double)(end.tv_nsec - start.tv_nsec) / 1e9 < 1.0);
     m->data->len = 0;
 }
 
@@ -623,6 +716,10 @@ static int collect_active_inline_test(Machine *m, Val *args) {
                 if (active->instrs[i].kind == I_INLINE_GUARD)
                     assert(val_equal(active->instrs[i].expected, expected));
             }
+            Region *regions = (Region *)((char *)&active->instrs[active->n + 1] +
+                                         (size_t)active->trace_count * sizeof(TraceFrame));
+            for (int r = 0; r < active->region_count; r++)
+                assert(val_equal(regions[r].expected, expected));
             TraceFrame *traces = (TraceFrame *)&active->instrs[active->n + 1];
             assert(active->trace_count == 2);
             Val name = from_op(as_list(str_list("GC-INLINE-LEAF")));
@@ -634,6 +731,128 @@ static int collect_active_inline_test(Machine *m, Val *args) {
     }
     inline_gc_nested = 0;
     return 0;
+}
+
+static void spush_test(Machine *m, Val v) {
+    if (m->data->len == m->data->cap) {
+        m->data->cap = m->data->cap ? m->data->cap * 2 : 16;
+        m->data->items = realloc(m->data->items, m->data->cap * sizeof(Val));
+    }
+    m->data->items[m->data->len++] = v;
+}
+
+static void root_add_test(Machine *m, Val v) {
+    assert(m->nroots < m->roots_cap);
+    m->roots[m->nroots++] = v;
+}
+
+/* every cached selector leads to the stack its name selects */
+static int selector_cache_entries(Machine *m) {
+    int entries = 0;
+    for (int i = 0; i < SELECTOR_CACHE_SIZE; i++) {
+        if (!m->selector_cache[i].selector) continue;
+        assert(val_equal(m->selector_cache[i].stack->key, from_list(m->selector_cache[i].selector)));
+        entries++;
+    }
+    return entries;
+}
+
+static int selector_cached(Machine *m, Val selector) {
+    for (int i = 0; i < SELECTOR_CACHE_SIZE; i++)
+        if (m->selector_cache[i].selector == as_list(selector)) return 1;
+    return 0;
+}
+
+/* run code with value and then selector below it on the data stack */
+static void run_with(Machine *m, Val value, Val selector, const char *code) {
+    m->data->len = 0;
+    if (value) spush_test(m, value);
+    spush_test(m, selector);
+    run(m, code);
+}
+
+static int has_dep(Stack *s, Code *c) {
+    for (uint32_t k = 0; k < s->deps_len; k++)
+        if (s->deps[k] == c) return 1;
+    return 0;
+}
+
+/* A definition expanded without a guard: its first change invalidates the code that expanded it,
+   and only that code; it is guarded from then on. */
+static void check_sealed_invalidation(Machine *m) {
+    m->data->len = 0;
+    run(m, "(1 () ADD) (TI-INC) PUSH (2 () ADD) (TI-OTHER) PUSH (TI-INC) (TI-A) PUSH "
+           "(TI-OTHER) (TI-B) PUSH 0 TI-A TI-B () DROP");
+    Code *a = direct_op_code(m, "TI-A"), *b = direct_op_code(m, "TI-B");
+    Stack *inc = direct_op_stack(m, "TI-INC"), *other = direct_op_stack(m, "TI-OTHER");
+    if (!m->optimize_instrs) {
+        assert(!a->region_count && !inc->sealed);
+        m->data->len = 0;
+        return;
+    }
+    assert(a->region_count == 1 && b->region_count == 1 && !guard_instr_count(a));
+    assert(inc->sealed && has_dep(inc, a) && !has_dep(inc, b) && has_dep(other, b));
+    uint64_t epoch = m->epoch;
+    run(m, "(3 () ADD) (TI-INC) PUSH");
+    assert(a->epoch == CODE_INVALID && b->epoch == epoch && m->epoch == epoch);
+    assert(!inc->sealed && inc->volatile_def && !inc->deps_len && !inc->invalidates_code);
+    m->data->len = 0;
+    run(m, "0 TI-A 0 TI-B");
+    assert(m->data->len == 2 && as_num(m->data->items[0]) == 3 && as_num(m->data->items[1]) == 2);
+    Code *guarded = direct_op_code(m, "TI-A");
+    assert(guarded != a && guard_instr_count(guarded) == 1 && !guarded->region_count);
+    assert(direct_op_code(m, "TI-B") == b);
+    /* a later change invalidates nothing: the guard sees it */
+    run(m, "(4 () ADD) (TI-INC) PUSH");
+    assert(guarded->epoch == m->epoch);
+    m->data->len = 0;
+    run(m, "0 TI-A");
+    assert(m->data->len == 1 && as_num(m->data->items[0]) == 4);
+    /* a collection may free code: the lists are made again from the code that is left */
+    m->data->len = 0;
+    gc_collect(m);
+    assert(has_dep(other, b) && !inc->deps_len);
+}
+
+static void check_selector_cache(Machine *m) {
+    Machine other;
+    machine_init(&other);
+    Val selector = list_of1(from_op(as_list(str_list("SEL-CACHE"))));
+    root_add_test(m, selector);
+    /* the same selector list resolves to each machine's own stack */
+    run_with(m, from_num(5), selector, "PUSH");
+    run_with(&other, from_num(7), selector, "PUSH");
+    run_with(m, from_num(6), selector, "PUSH");
+    assert(selector_cached(m, selector) && selector_cached(&other, selector));
+    run_with(m, 0, selector, "SNAPSHOT");
+    assert(m->data->len == 1 && as_list(m->data->items[0])->len == 2 &&
+           as_num(as_list(m->data->items[0])->items[1]) == 6);
+    run_with(&other, 0, selector, "SNAPSHOT");
+    assert(other.data->len == 1 && as_list(other.data->items[0])->len == 1 &&
+           as_num(as_list(other.data->items[0])->items[0]) == 7);
+    /* deleted, then made again, through the cached selector */
+    run_with(m, 0, selector, "DELETE");
+    run_with(m, 0, selector, "EXISTS");
+    assert(m->data->len == 1 && as_num(m->data->items[0]) == 0);
+    run_with(m, from_num(8), selector, "PUSH");
+    run_with(m, 0, selector, "SNAPSHOT");
+    assert(m->data->len == 1 && as_list(m->data->items[0])->len == 1 &&
+           as_num(as_list(m->data->items[0])->items[0]) == 8);
+    /* a collection may free a list and reuse its address: the cache is emptied before its next
+       use, and holds only what was looked up since */
+    assert(selector_cache_entries(m) > 0);
+    m->data->len = 0;
+    gc_collect(m);
+    assert(m->selector_cache_gc != gc_count);
+    run(m, "(SEL-CACHE-NONE) DEPTH () DROP"); /* a lookup that finds nothing is not kept */
+    assert(m->selector_cache_gc == gc_count && selector_cache_entries(m) == 0);
+    run(m, "5 (SEL-CACHE-OTHER) PUSH");
+    assert(m->selector_cache_gc == gc_count && !selector_cached(m, selector));
+    assert(selector_cache_entries(m) == 1);
+    run_with(m, 0, selector, "SNAPSHOT");
+    assert(m->data->len == 1 && as_list(m->data->items[0])->len == 1);
+    assert(selector_cache_entries(m) == 2);
+    m->data->len = 0;
 }
 
 static void check_active_inline_gc(Machine *m) {
@@ -1126,6 +1345,8 @@ int main(int argc, char **argv) {
     check_warmed_redefinition(&m);
     check_inline_limits(&m);
     check_active_inline_gc(&m);
+    check_selector_cache(&m);
+    check_sealed_invalidation(&m);
     check_warmed_control_redefinition(&m);
     check_warmed_wrapper_ifte(&m);
     check_warmed_apply_selectors(&m);

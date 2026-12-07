@@ -40,11 +40,46 @@ OP_CASES = [
     '7 (inc) PUSH (swap 1 + swap) (inc) PUSH (inc) (inc) @ (inc) POP (inc) POP',
     # Lists run by loop, catch and apply inline too, keeping late binding and logical frames.
     '(1 +) (succ) PUSH 0 (dup 5 <) (succ (2 +) (succ) PUSH) loop',
+    # Each change below leaves the caller's code in place (no epoch change), and its next call
+    # must see the new definition, also when it changes while its stack is current (@): a guard
+    # in the register loop must not read that stack before it is written back.
+    '(1 +) (inc) PUSH (2 +) (inc) PUSH (DROP) (zap) PUSH (inc) (f) PUSH ((inc) zap f) (g) PUSH 0 f g',
+    '(1 +) (inc) PUSH (inc) (f) PUSH 0 f (() DROP (5 +)) (inc) @ f',
+    '7 (inc) PUSH (swap 1 + swap) (inc) PUSH (() DROP inc) (inc) @ (inc) SNAPSHOT',
+    '7 (inc) PUSH (swap 1 + swap) (inc) PUSH ((inc () DROP inc) apply) (inc) @ (inc) SNAPSHOT',
+    '(1 +) (inc) PUSH (2 +) (inc) PUSH (inc) (f) PUSH 0 f (inc) DROP f',
+    '(1 +) (inc) PUSH (inc) (f) PUSH 0 f (inc) CLEAR (f) () catch',
+    '(1 +) (inc) PUSH (inc) (f) PUSH 0 f (inc) DELETE (f) () catch',
     '(3) (limit) PUSH 0 (dup limit <) (1 + (5) (limit) PUSH) loop',
     '(1 +) (succ) PUSH ("x" succ) () catch',
     '((1) ("x" 1 + 0) (0) ifte 0) (bad) PUSH (bad 0) (f) PUSH '
     '(drop () BACKTRACE (TRACE) PUSH) (EXCEPTION) PUSH '
     '0 (dup 1 <) (f drop 1 +) loop (TRACE) POP',
+    # Pure primitives (UNIT, CONSL, CONSR, UNCONSL, UNCONSR, TYPE, UNITTYPE) run in place in
+    # inlined bodies: results, errors, backtraces, and selectors as when called through a frame.
+    '(() UNIT () UNCONSL () CONSR () TYPE) (leaves) PUSH (leaves) (f) PUSH 7 f',
+    '(() UNCONSL) (head) PUSH (head) (f) PUSH (() f) () catch (5 f) () catch',
+    '(5 () UNCONSL 0) (bad) PUSH (bad 0) (f) PUSH (drop () BACKTRACE (TRACE) PUSH) (EXCEPTION) PUSH 0 (dup 1 <) (f drop 1 +) loop (TRACE) POP',
+    '(1 2) (L) PUSH ((L) UNCONSL) (popl) PUSH (popl) (f) PUSH f (L) SNAPSHOT',
+    '(1 2) (L) PUSH (UNCONSL) (unc) PUSH (unc) (f) PUSH (L) f (L) SNAPSHOT',
+    # Data lists in inlined bodies are pushed as they are; what runs them later compiles them.
+    '((1 2 3) () UNCONSL) (f) PUSH (f) (g) PUSH g',
+    '(1 +) (inc) PUSH ((inc)) (q) PUSH (q) (f) PUSH 5 f apply (10 +) (inc) PUSH 5 f apply',
+    '((9) (1) (11) (22) ifte) (h) PUSH (h) (f) PUSH f',
+    '((1 2) () DROP) (d) PUSH 0 (dup 3 <) (d 1 +) loop',
+    '((x y) 5 () UNCONSL) (bad) PUSH (bad 0) (f) PUSH (drop () BACKTRACE (TRACE) PUSH) (EXCEPTION) PUSH 0 (dup 1 <) (f drop 1 +) loop (TRACE) POP',
+    # A selector is checked and looked up once: whether its stack exists is still decided each time,
+    # and an invalid one fails every time.
+    '((nosuch) EXISTS) (chk) PUSH chk 5 (nosuch) PUSH chk (nosuch) DELETE chk 6 (nosuch) PUSH chk (nosuch) SNAPSHOT',
+    '((1) DEPTH) (bad) PUSH (bad) () catch (bad) () catch',
+    '0 (n) PUSH 0 (dup 5 <) ((n) POP 1 + (n) PUSH 1 +) loop (n) TOP',
+    # Definitions expanded without guards: a frame running code compiled before a change checks the
+    # regions it reaches (outermost first) and calls the changed ones by name.
+    '(1 +) (inc) PUSH (inc inc) (inc2) PUSH ((10 +) (inc) PUSH 0 inc2) (f) PUSH f',
+    '(1 +) (inc) PUSH (inc inc) (inc2) PUSH ((x) (inc) PUSH 0 inc2) (f) PUSH (drop () BACKTRACE (TRACE) PUSH) (EXCEPTION) PUSH f (TRACE) POP',
+    '(1 +) (inc) PUSH ((5 +) (inc) PUSH 0 inc) (f) PUSH f (x) (inc) PUSH (drop () BACKTRACE (TRACE) PUSH) (EXCEPTION) PUSH f (TRACE) POP',
+    '() (mark) PUSH ((1) mark) (e) PUSH (() BACKTRACE e mark) (f) PUSH f',
+    '(1 +) (inc) PUSH (inc inc 0 +) (inc2) PUSH ((x) (inc) PUSH 0 inc2 1 +) (f) PUSH (drop () BACKTRACE (TRACE) PUSH) (EXCEPTION) PUSH f 7 (TRACE) POP',
     # Lists of values run without code, on the current stack.
     '(1 2 3) apply (4 (5 6) "ab") apply () apply',
     '5 (X) PUSH (6 7) (X) APPLY (X) SNAPSHOT',

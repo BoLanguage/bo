@@ -11,31 +11,87 @@
 static double bo_h_div(double x, double y);
 static double bo_h_idiv(double x, double y);
 
+/* Why a call site whose op holds a list definition was compiled as an ordinary call. */
+enum {
+    R_NONE,
+    R_DEPTH,        /* the site is at a depth limit: of expansions, or of nesting */
+    R_ROOM,         /* the code has no room left for a whole expansion */
+    R_RECURSIVE,    /* the definition is already being expanded here */
+    R_BUDGET,       /* the build's expanded-item budget would be exceeded */
+    R_SIZE,         /* the definition has more items than one expansion may */
+    R_VISITS,       /* the build's eligibility checks ran out of visits */
+    R_NESTED_SIZE,  /* a definition it calls has too many items */
+    R_NESTED_DEPTH, /* its calls, or its control flow, nest deeper than the limits */
+    R_UNDEFINED,    /* it calls an op that has no stack */
+    R_VALUE,        /* it calls an op whose top is not a list: a variable read, or empty */
+    R_PRIMITIVE,    /* it calls a primitive other than the specialized ones */
+    R_COUNT
+};
+static const char *const reject_names[R_COUNT] = {
+    "", "depth", "room", "recursive", "budget", "size", "visits", "nested_size",
+    "nested_depth", "undefined", "value", "primitive"
+};
+
 typedef struct {
     uint64_t inline_sites, expanded_items, guard_hits, guard_fallbacks;
     uint64_t code_builds, code_rebuilds;
+    uint64_t sealed_sites, sealed_checks, sealed_fallbacks, volatile_defs;
+    uint64_t reject_sites[R_COUNT], reject_calls[R_COUNT];
 } InlineStats;
 
+/* BO_INLINE_STATS=2: rejected sites by reason, op, and offending item */
+typedef struct { int reason; char *site, *item; uint64_t sites, calls; } RejectDetail;
+
 static InlineStats inline_stats;
-static int inline_stats_enabled, inline_stats_exit_registered;
+static int inline_stats_enabled, inline_stats_detail, inline_stats_exit_registered;
+static RejectDetail *reject_details;
+static size_t reject_details_len, reject_details_cap;
+
+static int reject_detail_cmp(const void *x, const void *y) {
+    const RejectDetail *a = x, *b = y;
+    if (a->calls != b->calls) return a->calls < b->calls ? 1 : -1;
+    if (a->sites != b->sites) return a->sites < b->sites ? 1 : -1;
+    return a->reason - b->reason;
+}
 
 static void report_inline_stats(void) {
     if (!inline_stats_enabled) return;
     fprintf(stderr,
             "BO_INLINE_STATS inline_sites=%llu expanded_items=%llu guard_hits=%llu "
-            "guard_fallbacks=%llu code_builds=%llu code_rebuilds=%llu\n",
+            "guard_fallbacks=%llu code_builds=%llu code_rebuilds=%llu sealed_sites=%llu "
+            "sealed_checks=%llu sealed_fallbacks=%llu volatile_defs=%llu\n",
             (unsigned long long)inline_stats.inline_sites,
             (unsigned long long)inline_stats.expanded_items,
             (unsigned long long)inline_stats.guard_hits,
             (unsigned long long)inline_stats.guard_fallbacks,
             (unsigned long long)inline_stats.code_builds,
-            (unsigned long long)inline_stats.code_rebuilds);
+            (unsigned long long)inline_stats.code_rebuilds,
+            (unsigned long long)inline_stats.sealed_sites,
+            (unsigned long long)inline_stats.sealed_checks,
+            (unsigned long long)inline_stats.sealed_fallbacks,
+            (unsigned long long)inline_stats.volatile_defs);
+    fprintf(stderr, "BO_INLINE_REJECTS");
+    for (int r = 1; r < R_COUNT; r++)
+        fprintf(stderr, " %s=%llu/%llu", reject_names[r],
+                (unsigned long long)inline_stats.reject_sites[r],
+                (unsigned long long)inline_stats.reject_calls[r]);
+    fputc('\n', stderr);
+    if (!inline_stats_detail) return;
+    /* sorting breaks the indices that compiled sites hold: this runs at exit only */
+    qsort(reject_details, reject_details_len, sizeof *reject_details, reject_detail_cmp);
+    for (size_t i = 0; i < reject_details_len; i++) {
+        const RejectDetail *d = &reject_details[i];
+        fprintf(stderr, "BO_INLINE_REJECT reason=%s site=%s%s%s sites=%llu calls=%llu\n",
+                reject_names[d->reason], d->site, d->item ? " item=" : "", d->item ? d->item : "",
+                (unsigned long long)d->sites, (unsigned long long)d->calls);
+    }
 }
 
 static void enable_inline_stats(void) {
     const char *value = getenv("BO_INLINE_STATS");
     if (!value || !*value || !strcmp(value, "0")) return;
     inline_stats_enabled = 1;
+    inline_stats_detail = !strcmp(value, "2");
     if (!inline_stats_exit_registered) {
         inline_stats_exit_registered = 1;
         if (atexit(report_inline_stats)) {
@@ -111,21 +167,31 @@ static Stack *stack_insert(Machine *m, Val key, uint32_t h) {
    code keeps pointers to them; `exists` says whether it counts as a stack. create = 0 only finds an
    existing one, 1 also makes it exist (a new stack, or one deleted since), and 2 only reserves the
    place (start-up dependencies of specializations), leaving it as it is. */
-static Stack *stack_lookup(Machine *m, Val key, int create) {
+/* the Stack named by key, whether or not it exists now; NULL if there was never one */
+static Stack *stack_find(Machine *m, Val key) {
     uint32_t h = val_hash(key);
-    Stack *found = NULL;
     if (m->tcap)
         for (Stack *s = m->table[h & (m->tcap - 1)]; s; s = s->chain)
-            if (s->hash == h && val_equal(s->key, key)) { found = s; break; }
-    if (!found) {
-        if (!create) return NULL;
-        found = stack_insert(m, key, h);
-    }
+            if (s->hash == h && val_equal(s->key, key)) return s;
+    return NULL;
+}
+
+/* found as stack_lookup returns it: create 1 makes it exist, 2 only allocates it (hidden) */
+static Stack *stack_existing(Machine *m, Stack *found, int create) {
     if (create == 1) {
         if (!found->exists) found->creator = m->cur_file;
         found->exists = 1;
     }
     return found->exists || create ? found : NULL;
+}
+
+static Stack *stack_lookup(Machine *m, Val key, int create) {
+    Stack *found = stack_find(m, key);
+    if (!found) {
+        if (!create) return NULL;
+        found = stack_insert(m, key, val_hash(key));
+    }
+    return stack_existing(m, found, create);
 }
 
 /* a stack named by one private op */
@@ -214,13 +280,30 @@ static void enter(Machine *m, Val el) {
 
 /* ------------------------------------------------------------------ contexts */
 
+/* s may have changed: code compiled from it is stale. A definition expanded without guards
+   becomes volatile: the code that expanded it is invalidated (and only that code), and from
+   now on it is expanded with guards, so that its changes invalidate nothing. */
+static void stack_deps_changed(Machine *m, Stack *s) {
+    if (!s->invalidates_code) return;
+    if (s->sealed) {
+        for (uint32_t k = 0; k < s->deps_len; k++) s->deps[k]->epoch = CODE_INVALID;
+        s->deps_len = 0;
+        s->sealed = 0;
+        s->volatile_def = 1;
+        s->invalidates_code = s->table_dep;
+        if (inline_stats_enabled) inline_stats.volatile_defs++;
+        if (!s->table_dep) return;
+    }
+    m->epoch++;
+}
+
 /* The current stack stops being current and `back` becomes current again. What was pushed through ()
    was not recorded, so who pushed its items is no longer known; and code compiled while it changed
    unseen may depend on it. */
 static void leave_stack(Machine *m, Stack *back) {
     Stack *s = m->data;
     if (s != m->root) s->owners_len = 0;
-    if (s->invalidates_code) m->epoch++;
+    stack_deps_changed(m, s);
     m->data = back;
 }
 
@@ -233,11 +316,11 @@ static void enter_context(Machine *m) {
     trim(m);
     if (m->ctl_len > m->base && m->ctl[m->ctl_len - 1].kind == FR_CONTEXT) {
         if (caller != m->root) caller->owners_len = 0;
-        if (caller->invalidates_code) m->epoch++;
+        stack_deps_changed(m, caller);
     } else {
         frame_push(m, FR_CONTEXT)->st = caller;
     }
-    if (s->invalidates_code) m->epoch++;
+    stack_deps_changed(m, s);
     m->entered = 1;
 }
 
@@ -831,9 +914,15 @@ static int hot_of(const Instr *ins) {
 }
 
 #define INLINE_MAX_OPS 4000
-#define INLINE_MAX_DEPTH 6
+#define INLINE_MAX_DEPTH 6  /* definitions expanded inside one another */
+/* Nesting of compiled lists: expanded definitions and literal ifte/loop operands, which compile to
+   jumps and add no frame. It bounds the compiler's recursion; deeper lists stay data. */
+#define COMPILE_MAX_NEST 16
 #define INLINE_DEF_MAX_ITEMS 32
 #define INLINE_TOTAL_MAX_ITEMS 256
+/* definitions the eligibility checks of one build may visit: a shared tree is walked once per path,
+   so without a bound a few wide definitions make compilation exponential */
+#define INLINE_SAFETY_VISITS 1024
 
 typedef struct {
     Instr *instrs;
@@ -841,6 +930,10 @@ typedef struct {
     int n, cap, src, trace_count, trace_cap, trace, trace_src;
     Val active_defs[INLINE_MAX_DEPTH + 2];
     int active_count, inline_items, inline_enabled;
+    int safety_visits; /* left for inline_definition_safe in this build */
+    int reject; Val reject_item; /* why the last eligibility check failed, and on which op */
+    Region *regions;
+    int region_count, region_cap;
 } Cb;
 
 static int cb_emit(Cb *b, Instr ins) {
@@ -853,6 +946,29 @@ static int cb_emit(Cb *b, Instr ins) {
     ins.trace_src = b->trace_src;
     b->instrs[b->n] = ins;
     return b->n++;
+}
+
+/* a Code's Regions follow its traces; region_first[i] - 1 is the first of those starting at i */
+static Region *code_regions(Code *c) {
+    return (Region *)((char *)&c->instrs[c->n + 1] + (size_t)c->trace_count * sizeof(TraceFrame));
+}
+static int *code_region_first(Code *c) { return (int *)(code_regions(c) + c->region_count); }
+
+/* Code that must not run in the register loop: compiled before a change it depends on, or with
+   the current stack one of its dependencies (whose items the loop changes unseen), or with
+   unguarded regions while stepping or handling an error, when expanded ops are called instead. */
+static inline int code_stale(Machine *m, Code *c, Stack *d) {
+    return c->epoch != m->epoch || d->invalidates_code ||
+           (c->region_count && (m->stepping | m->step_cold | m->handling));
+}
+
+static int cb_region(Cb *b, Region region) {
+    if (b->region_count == b->region_cap) {
+        b->region_cap = b->region_cap ? b->region_cap * 2 : 8;
+        b->regions = realloc(b->regions, (size_t)b->region_cap * sizeof(Region));
+    }
+    b->regions[b->region_count] = region;
+    return b->region_count++;
 }
 
 static int cb_trace(Cb *b, TraceFrame trace) {
@@ -936,6 +1052,20 @@ static int primitive_specialization(const Stack *st) {
     return e < 0 ? H_COLD : primitive_specializations[e].hot;
 }
 
+/* Primitives that only take values and push values (or raise an error): an expanded body may call
+   them in place, without a frame. Not ones that run code, change the current stack or the frames,
+   look at the control stack, or do I/O. */
+static const char *const inline_leaf_primitives[] = {
+    "UNIT", "CONSL", "CONSR", "UNCONSL", "UNCONSR", "TYPE", "UNITTYPE",
+};
+
+static int is_inline_leaf(const Stack *st) {
+    if (!st || !st->native || st->len) return 0;
+    for (size_t i = 0; i < sizeof inline_leaf_primitives / sizeof inline_leaf_primitives[0]; i++)
+        if (!strcmp(st->native->name, inline_leaf_primitives[i])) return 1;
+    return 0;
+}
+
 static int active_definition(Cb *b, Val definition) {
     for (int i = 0; i < b->active_count; i++)
         if (b->active_defs[i] == definition) return 1;
@@ -960,24 +1090,34 @@ static int jump_operands(Machine *m, List *body, uint32_t i) {
     return 0;
 }
 
-static int inline_definition_safe(Machine *m, Val definition, Val *path, int path_len, int depth);
+static int inline_definition_safe(Machine *m, Cb *b, Val definition, Val *path, int path_len,
+                                  int depth);
 
-/* The items of body, compiled at depth, use only locked primitives, safe definitions, and
-   nested lists that are the operands of literal control flow compiled to jumps. */
-static int inline_body_safe(Machine *m, List *body, Val *path, int path_len, int depth) {
+/* The items of body, compiled at depth, use only specialized primitives, leaf primitives, and safe
+   definitions; nested lists are data, or operands of literal control flow compiled to jumps. */
+static int inline_body_safe(Machine *m, Cb *b, List *body, Val *path, int path_len, int depth) {
     uint32_t operands_end = 0; /* items before this index are jump operands checked as code */
     for (uint32_t i = 0; i < body->len; i++) {
         Val item = body->items[i];
         if (is_list(item)) {
             if (i < operands_end || !as_list(item)->len) continue;
-            /* a non-empty list is code only as an operand of the jump control flow ahead */
+            /* A non-empty list is code only as an operand of the jump control flow ahead; any
+               other is data, pushed as it is (the same list, as when the body runs in a frame).
+               Nothing an expanded body may call runs a list: what runs it later compiles it. */
             uint32_t j = i;
             while (j < body->len && is_list(body->items[j])) j++;
-            int k = j < body->len && is_op(body->items[j]) && depth < INLINE_MAX_DEPTH
-                        ? jump_operands(m, body, j) : 0;
-            if (!k || j - (uint32_t)k > i) return 0;
+            int at_op = j < body->len && is_op(body->items[j]);
+            int k = at_op && depth < COMPILE_MAX_NEST ? jump_operands(m, body, j) : 0;
+            if (!k) {
+                if (at_op && depth >= COMPILE_MAX_NEST && jump_operands(m, body, j)) {
+                    b->reject = R_NESTED_DEPTH; /* control flow too deep to compile to jumps */
+                    return 0;
+                }
+                i = j - 1;
+                continue;
+            }
             for (uint32_t o = j - (uint32_t)k; o < j; o++)
-                if (!inline_body_safe(m, as_list(body->items[o]), path, path_len, depth + 1))
+                if (!inline_body_safe(m, b, as_list(body->items[o]), path, path_len, depth + 1))
                     return 0;
             operands_end = j + 1;
             i = j; /* the ifte or loop itself compiles to jumps, not a call */
@@ -985,27 +1125,44 @@ static int inline_body_safe(Machine *m, List *body, Val *path, int path_len, int
         }
         if (!is_op(item)) continue;
         Stack *st = stack_lookup(m, list_of1(item), 0);
-        if (!st) return 0;
-        if (st->native) {
-            if (primitive_entry(st) < 0) return 0;
-            continue;
+        int reject = !st ? R_UNDEFINED
+                     : st->native ? (primitive_entry(st) < 0 && !is_inline_leaf(st) ? R_PRIMITIVE
+                                                                                     : R_NONE)
+                     : !st->len || !is_list(st->items[st->len - 1]) ? R_VALUE : R_NONE;
+        if (reject) {
+            b->reject = reject;
+            b->reject_item = item;
+            return 0;
         }
-        if (!st->len || !is_list(st->items[st->len - 1])) return 0;
-        if (!inline_definition_safe(m, st->items[st->len - 1], path, path_len, depth + 1))
+        if (st->native) continue;
+        if (!inline_definition_safe(m, b, st->items[st->len - 1], path, path_len, depth + 1))
             return 0;
     }
     return 1;
 }
 
-/* the definition, compiled at depth when inlined, can be expanded */
-static int inline_definition_safe(Machine *m, Val definition, Val *path, int path_len, int depth) {
+/* the definition, compiled at depth when inlined, can be expanded; once the build has no visits
+   left, nothing more is */
+static int inline_definition_safe(Machine *m, Cb *b, Val definition, Val *path, int path_len,
+                                  int depth) {
     for (int i = 0; i < path_len; i++)
         if (path[i] == definition) return 1;
-    if (!is_list(definition) || path_len >= INLINE_MAX_DEPTH + 1) return 0;
+    if (!is_list(definition) || path_len >= INLINE_MAX_DEPTH + 1) {
+        b->reject = R_NESTED_DEPTH;
+        return 0;
+    }
+    if (b->safety_visits <= 0) {
+        b->reject = R_VISITS;
+        return 0;
+    }
+    b->safety_visits--;
     List *body = as_list(definition);
-    if (body->len > INLINE_DEF_MAX_ITEMS) return 0;
+    if (body->len > INLINE_DEF_MAX_ITEMS) {
+        b->reject = path_len == b->active_count ? R_SIZE : R_NESTED_SIZE;
+        return 0;
+    }
     path[path_len++] = definition;
-    return inline_body_safe(m, body, path, path_len, depth);
+    return inline_body_safe(m, b, body, path, path_len, depth);
 }
 
 static int fold_literal_site(Machine *m, Cb *b, Stack *st, Val name,
@@ -1062,6 +1219,36 @@ static int literal_operands(Cb *b, List *l, uint32_t i, int fence, int k, int se
     return !sel || as_list(b->instrs[n - 1].v)->len == 0;
 }
 
+static char *render_name(Val v) {
+    Buf buf = {0};
+    render(&buf, v);
+    return buf.s ? buf.s : strdup("");
+}
+
+/* Counts a site compiled as a call for the reason; with details on, returns its detail entry + 1
+   for the site to count its calls in (0: none). */
+static int record_reject(int reason, Val site, Val item, int has_item) {
+    inline_stats.reject_sites[reason]++;
+    if (!inline_stats_detail) return 0;
+    char *s = render_name(site), *it = has_item && item ? render_name(item) : NULL;
+    for (size_t i = 0; i < reject_details_len; i++) {
+        RejectDetail *d = &reject_details[i];
+        if (d->reason == reason && !strcmp(d->site, s) &&
+            (d->item && it ? !strcmp(d->item, it) : d->item == it)) {
+            free(s);
+            free(it);
+            d->sites++;
+            return (int)i + 1;
+        }
+    }
+    if (reject_details_len == reject_details_cap) {
+        reject_details_cap = reject_details_cap ? reject_details_cap * 2 : 64;
+        reject_details = realloc(reject_details, reject_details_cap * sizeof *reject_details);
+    }
+    reject_details[reject_details_len] = (RejectDetail){reason, s, it, 1, 0};
+    return (int)++reject_details_len;
+}
+
 /* Inline literal default-stack branches, guarded small definitions, and known primitives. */
 static void compile_list(Machine *m, Cb *b, List *l, int depth, int trace_tail,
                          Val trace_name) {
@@ -1073,7 +1260,7 @@ static void compile_list(Machine *m, Cb *b, List *l, int depth, int trace_tail,
         });
     }
     int fence = b->n; /* instructions before this index belong to an enclosing structure */
-    int can = m->optimize_instrs && depth < INLINE_MAX_DEPTH;
+    int can = m->optimize_instrs && depth < COMPILE_MAX_NEST;
     for (uint32_t i = 0; i < l->len; i++) {
         b->trace_src = (int)i + 1;
         if (depth == 0) b->src = (int)i;
@@ -1128,32 +1315,63 @@ static void compile_list(Machine *m, Cb *b, List *l, int depth, int trace_tail,
             if (fold_literal_site(m, b, st, v, fence, can)) continue;
             if (fuse_primitive_site(m, b, st, v, fence, can)) continue;
             Val definition = st && st->len ? st->items[st->len - 1] : 0;
-            if (can && b->inline_enabled && !m->step_cold && !m->handling &&
-                depth < INLINE_MAX_DEPTH &&
+            int reject = R_NONE;
+            if (m->optimize_instrs && b->inline_enabled && !m->step_cold && !m->handling &&
+                is_list(definition) && wrapper_specialization(m, st, v) == H_COLD) {
+                if (depth >= COMPILE_MAX_NEST || b->active_count > INLINE_MAX_DEPTH)
+                    reject = R_DEPTH;
                 /* room for the whole expansion, so its control flow still compiles to jumps */
-                b->n + 4 * INLINE_TOTAL_MAX_ITEMS < INLINE_MAX_OPS &&
-                is_list(definition) && !active_definition(b, definition) &&
-                wrapper_specialization(m, st, v) == H_COLD &&
-                b->inline_items + as_list(definition)->len <= INLINE_TOTAL_MAX_ITEMS) {
+                else if (b->n + 4 * INLINE_TOTAL_MAX_ITEMS >= INLINE_MAX_OPS) reject = R_ROOM;
+                else if (active_definition(b, definition)) reject = R_RECURSIVE;
+                else if (b->inline_items + as_list(definition)->len > INLINE_TOTAL_MAX_ITEMS)
+                    reject = R_BUDGET;
+            } else {
+                definition = 0;
+            }
+            if (definition && !reject) {
                 Val path[INLINE_MAX_DEPTH + 1];
                 memcpy(path, b->active_defs, (size_t)b->active_count * sizeof(Val));
-                if (inline_definition_safe(m, definition, path, b->active_count, depth + 1)) {
+                b->reject = R_NONE;
+                b->reject_item = 0;
+                if (inline_definition_safe(m, b, definition, path, b->active_count, depth + 1)) {
                     if (inline_stats_enabled) {
                         inline_stats.inline_sites++;
                         inline_stats.expanded_items += as_list(definition)->len;
                     }
-                    int guard = cb_emit(b, (Instr){.kind = I_INLINE_GUARD, .st = st,
+                    int guard = -1, region = -1;
+                    if (!st->volatile_def && as_list(definition)->len) {
+                        /* Speculate that it will not change: no guard. A change makes this code
+                           stale, and stale code checks the region before running it. Every item
+                           compiles to an instruction, so a non-empty body starts the region; an
+                           empty one keeps its guard, which also keeps a call before it from
+                           being a tail call. */
+                        st->sealed = st->invalidates_code = 1;
+                        region = cb_region(b, (Region){
+                            .start = b->n, .st = st, .expected = definition,
+                            .site = {.kind = I_SITE, .st = st, .v = v, .src = b->src,
+                                     .trace = b->trace, .trace_src = b->trace_src}});
+                        if (inline_stats_enabled) inline_stats.sealed_sites++;
+                    } else {
+                        guard = cb_emit(b, (Instr){.kind = I_INLINE_GUARD, .st = st,
                                                    .v = v, .expected = definition});
+                    }
                     b->inline_items += as_list(definition)->len;
                     b->active_defs[b->active_count++] = definition;
                     compile_list(m, b, as_list(definition), depth + 1, 0, v);
                     b->active_count--;
-                    b->instrs[guard].b = b->n;
+                    if (guard >= 0) b->instrs[guard].b = b->n;
+                    if (region >= 0) b->regions[region].end = b->n;
                     fence = b->n;
                     continue;
                 }
+                reject = b->reject;
             }
-            cb_emit(b, (Instr){.kind = I_SITE, .st = st, .v = v});
+            Instr site = {.kind = I_SITE, .st = st, .v = v};
+            if (reject && inline_stats_enabled) {
+                site.a = reject;
+                site.b = record_reject(reject, v, b->reject_item, reject >= R_UNDEFINED);
+            }
+            cb_emit(b, site);
             continue;
         }
         cb_emit(b, (Instr){.kind = I_PUSH, .v = v});
@@ -1170,12 +1388,15 @@ static int is_tail(Code *c, int i) {
 }
 
 static Code *build_code(Machine *m, List *l, int inline_enabled) {
-    Cb b = {.trace = -1, .active_count = 1, .inline_enabled = inline_enabled};
+    Cb b = {.trace = -1, .active_count = 1, .inline_enabled = inline_enabled,
+            .safety_visits = INLINE_SAFETY_VISITS};
     b.active_defs[0] = from_list(l);
     compile_list(m, &b, l, 0, 0, 0);
     size_t instr_bytes = ((size_t)b.n + 1) * sizeof(Instr); /* one spare instruction: the end sentinel */
     size_t trace_bytes = (size_t)b.trace_count * sizeof(TraceFrame);
-    size_t bytes = sizeof(Code) + instr_bytes + trace_bytes;
+    size_t region_bytes = b.region_count
+        ? (size_t)b.region_count * sizeof(Region) + ((size_t)b.n + 1) * sizeof(int) : 0;
+    size_t bytes = sizeof(Code) + instr_bytes + trace_bytes + region_bytes;
     Code *c = malloc(bytes);
     heap_alloc += bytes;
     memcpy(c->instrs, b.instrs, (size_t)b.n * sizeof(Instr));
@@ -1186,6 +1407,17 @@ static Code *build_code(Machine *m, List *l, int inline_enabled) {
     free(b.traces);
     c->instrs[b.n] = (Instr){.kind = I_END};
     c->n = b.n;
+    c->region_count = b.region_count;
+    if (b.region_count) {
+        Region *regions = code_regions(c);
+        memcpy(regions, b.regions, (size_t)b.region_count * sizeof(Region));
+        int *first = code_region_first(c);
+        memset(first, 0, ((size_t)b.n + 1) * sizeof(int));
+        /* regions are recorded outermost first: those starting at one instruction are adjacent */
+        for (int r = b.region_count; r-- > 0;) first[regions[r].start] = r + 1;
+        for (int r = 0; r < b.region_count; r++) stack_add_dep(regions[r].st, c);
+    }
+    free(b.regions);
     c->keep = 0;
     c->inline_enabled = !!inline_enabled;
     c->prev = NULL;
@@ -1215,8 +1447,11 @@ static Code *build_code(Machine *m, List *l, int inline_enabled) {
         if (specialization != H_COLD) {
             ins->kind = I_SPECIALIZED;
             ins->hot = specialization;
+            ins->a = ins->b = 0; /* a site's rejection tag: not the operands of a specialization */
         }
     }
+    for (int r = 0; r < c->region_count; r++)
+        code_regions(c)[r].site.tail = is_tail(c, code_regions(c)[r].end - 1);
     for (int i = 0; i <= c->n; i++)
         /* a stepper that stops at literals must see them: they leave the register loop */
         c->instrs[i].hot = m->step_cold && c->instrs[i].kind == I_PUSH ? H_COLD : hot_of(&c->instrs[i]);
@@ -1224,7 +1459,16 @@ static Code *build_code(Machine *m, List *l, int inline_enabled) {
 }
 
 /* a call site run the ordinary way: execute the top definition, or the kernel routine */
+__attribute__((noinline, cold)) static void count_rejected_call(const Instr *ins) {
+    inline_stats.reject_calls[ins->a]++;
+    if (ins->b) reject_details[ins->b - 1].calls++;
+}
+
 static int site_slow(Machine *m, Instr *ins) {
+    /* Sites are tagged only while BO_INLINE_STATS is on, so the tag alone gates the count (guard
+       copies tagged with a source index are not sites). Here rather than in run_loop: even
+       untaken, the count there slowed the register loop. */
+    if (__builtin_expect(ins->a != 0, 0) && ins->kind == I_SITE) count_rejected_call(ins);
     Stack *s = ins->st;
     if (!s) s = stack_lookup(m, list_of1(ins->v), 0);
     if (s && s->len) {
@@ -1270,6 +1514,40 @@ static inline int step_gate(Machine *m, Frame *f, size_t i, Instr *ins) {
     return 0;
 }
 
+enum { REGION_RAN, REGION_RESUMED, REGION_PAUSED, REGION_ERROR, REGION_LEFT };
+
+/* Stale code checks the regions starting at instruction *i, outermost first: one whose definition
+   changed, or any while stepping or handling an error, makes the ordinary call, and the frame
+   resumes after the region. Out of run_loop: even untaken, this code there slowed the loop. */
+static __attribute__((noinline)) int check_regions(Machine *m, Frame *f, Code *c, size_t i,
+                                                     size_t *resume, int *rc) {
+    int first = code_region_first(c)[i];
+    if (!first) return REGION_RAN;
+    Region *regions = code_regions(c);
+    Stack *d = m->data;
+    for (int r = first - 1; r < c->region_count && regions[r].start == (int)i; r++) {
+        Region *g = &regions[r];
+        if (inline_stats_enabled) inline_stats.sealed_checks++;
+        if (!(m->stepping | m->step_cold | m->handling) && g->st->exists && g->st->len &&
+            g->st->items[g->st->len - 1] == g->expected)
+            continue;
+        if (inline_stats_enabled) inline_stats.sealed_fallbacks++;
+        f->pc = (size_t)c->n + 1 + (size_t)r; /* the call site, for backtraces */
+        if (step_gate(m, f, i, &g->site)) return REGION_PAUSED;
+        size_t depth = m->ctl_len;
+        f->idx = (size_t)g->end;
+        Instr site = g->site;
+        *rc = site_slow(m, &site);
+        if (*rc) return REGION_ERROR;
+        if (m->paused) return REGION_PAUSED;
+        if (site.tail || m->ctl_len != depth || m->data != d) return REGION_LEFT;
+        *resume = (size_t)g->end;
+        return REGION_RESUMED;
+    }
+    f->pc = i;
+    return REGION_RAN;
+}
+
 static void run_loop(Machine *m) {
     const int collect_inline_stats = inline_stats_enabled;
     while (m->ctl_len > m->base) {
@@ -1283,7 +1561,7 @@ static void run_loop(Machine *m) {
             size_t i = f->idx, n = (size_t)c->n;
             /* A frame keeps running its compiled version; stale specialized sites use normal calls.
                A current stack that specializations depend on changes without stack_changed. */
-            int stale = c->epoch != m->epoch || d->invalidates_code;
+            int stale = code_stale(m, c, d);
             for (;;) {
                 Instr *ins;
                 /* Hot part: literals, jumps and compiler specializations run on the data stack held
@@ -1402,8 +1680,10 @@ static void run_loop(Machine *m) {
                    makes the ordinary call */
                 L_GUARD: {
                     Stack *gs = ins->st;
-                    if (m->stepping | m->step_cold | m->handling || !gs->exists || !gs->len ||
-                        gs->items[gs->len - 1] != ins->expected)
+                    /* the current stack's length and items are the locals here: the cold path
+                       writes them back before checking */
+                    if (m->stepping | m->step_cold | m->handling || gs == d || !gs->exists ||
+                        !gs->len || gs->items[gs->len - 1] != ins->expected)
                         goto L_COLD;
                     if (collect_inline_stats) inline_stats.guard_hits++;
                     i++; NEXT();
@@ -1415,6 +1695,15 @@ static void run_loop(Machine *m) {
                 ins = &c->instrs[i];
                 f->pc = i;
                 f->pc_valid = 1;
+                if (stale && c->region_count) {
+                    size_t resume;
+                    int region_rc;
+                    int r = check_regions(m, f, c, i, &resume, &region_rc);
+                    if (r == REGION_RESUMED) { i = resume; stale = code_stale(m, c, d); continue; }
+                    if (r == REGION_PAUSED) return;
+                    if (r == REGION_ERROR) { rc = region_rc; goto done; }
+                    if (r == REGION_LEFT) goto next;
+                }
                 switch (ins->kind) {
                 case I_PUSH:
                     if (step_gate(m, f, i, ins)) return;
@@ -1431,14 +1720,14 @@ static void run_loop(Machine *m) {
                     if (collect_inline_stats) inline_stats.guard_fallbacks++;
                     size_t depth = m->ctl_len;
                     f->idx = (size_t)ins->b;
-                    Instr site = *ins;
-                    site.st = NULL;
+                    Instr site = *ins; /* the op's Stack is still its stack: no lookup */
+                    site.kind = I_SITE;
                     rc = site_slow(m, &site);
                     if (rc) goto done;
                     if (m->paused) return;
                     if (ins->tail || m->ctl_len != depth || m->data != d) goto next;
                     i = (size_t)ins->b;
-                    stale = c->epoch != m->epoch || d->invalidates_code;
+                    stale = code_stale(m, c, d);
                     continue;
                 }
                 case I_IFTE_GUARD:
@@ -1500,7 +1789,7 @@ static void run_loop(Machine *m) {
                 if (m->paused) return; /* a BREAKPOINT paused the program: its frames stay */
                 if (ins->tail || m->ctl_len != depth || m->data != d) goto next;
                 i++;
-                stale = c->epoch != m->epoch || d->invalidates_code;
+                stale = code_stale(m, c, d);
             }
         }
         case FR_BRANCH: {
@@ -1607,17 +1896,38 @@ static int get_ref(Machine *m, Val ref, int create, Stack **s, int *is_default) 
         *is_default = 1;
         return 0;
     }
-    Val text;
-    int rc = selector_to_name(ref, &text);
-    if (rc == NAME_TYPE_ERROR) return bo_err1(m, "Type-Error", NULL, ref);
-    if (rc == NAME_REPRESENTATION_ERROR) return bo_err1(m, "Representation-Error", NULL, ref);
+    /* A selector is checked and looked up once (see Machine.selector_cache); a deleted stack
+       keeps its Stack, so only whether it exists is decided here each time. */
+    List *l = as_list(ref);
+    if (m->selector_cache_gc != gc_count) {
+        memset(m->selector_cache, 0, sizeof m->selector_cache);
+        m->selector_cache_gc = gc_count;
+    }
+    uintptr_t address = (uintptr_t)l;
+    size_t slot = ((address >> 4) ^ (address >> 14)) & (SELECTOR_CACHE_SIZE - 1);
+    Stack *found = m->selector_cache[slot].selector == l ? m->selector_cache[slot].stack : NULL;
+    if (!found) {
+        Val text;
+        int rc = selector_to_name(ref, &text);
+        if (rc == NAME_TYPE_ERROR) return bo_err1(m, "Type-Error", NULL, ref);
+        if (rc == NAME_REPRESENTATION_ERROR) return bo_err1(m, "Representation-Error", NULL, ref);
+        found = stack_find(m, ref);
+        if (!found) {
+            *is_default = 0;
+            *s = stack_lookup(m, ref, create); /* NULL, or a new stack when create */
+            if (*s) m->selector_cache[slot].selector = l, m->selector_cache[slot].stack = *s;
+            return 0;
+        }
+        m->selector_cache[slot].selector = l;
+        m->selector_cache[slot].stack = found;
+    }
     *is_default = 0;
-    *s = stack_lookup(m, ref, create);
+    *s = stack_existing(m, found, create);
     return 0;
 }
 
 static void stack_changed(Machine *m, Stack *s) {
-    if (s->invalidates_code) m->epoch++;
+    stack_deps_changed(m, s);
 }
 
 /* Records that the file being loaded pushed the item now on top of s. */
@@ -3256,6 +3566,8 @@ static int n_backtrace(Machine *m, Val *a) {
         Instr *current = NULL;
         if (f->pc_valid && f->pc < (size_t)f->code->n)
             current = &f->code->instrs[f->pc];
+        else if (f->pc_valid && f->pc > (size_t)f->code->n)
+            current = &code_regions(f->code)[f->pc - (size_t)f->code->n - 1].site;
         int trace = current ? current->trace : -1;
         if (trace < 0) {
             backtrace_append(frames, &k, f->b, f->a, done);
@@ -3347,7 +3659,8 @@ void machine_init(Machine *m) {
     }
     for (size_t i = 0; i < sizeof specializations / sizeof specializations[0]; i++) {
         Val op = from_op(as_list(str_list(specializations[i].op)));
-        stack_lookup(m, list_of1(op), 2)->invalidates_code = 1;
+        Stack *dep = stack_lookup(m, list_of1(op), 2);
+        dep->invalidates_code = dep->table_dep = 1;
     }
     m->exception = stack_lookup(m, list_of1(from_op(as_list(str_list("EXCEPTION")))), 1);
     m->root = stack_lookup(m, list_of1(from_op(as_list(str_list(ROOT_NAME)))), 1);

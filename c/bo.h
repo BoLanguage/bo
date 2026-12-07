@@ -76,6 +76,7 @@ int selector_to_name(Val selector, Val *text);
 
 /* stacks and machine */
 typedef struct Machine Machine;
+#define SELECTOR_CACHE_SIZE 1024 /* a power of two */
 typedef struct Native {
     const char *name;
     int arity;
@@ -89,7 +90,12 @@ typedef struct Stack {
     size_t len, cap;
     int locked;
     int exists; /* it counts as a stack: pushed to or selected, and not deleted since (see stack_lookup) */
-    int invalidates_code; /* this stack is a dependency of an operation specialization */
+    int invalidates_code; /* a change to this stack makes compiled code stale (bumps the epoch) */
+    int table_dep;        /* a wrapper specialization depends on it: invalidates_code for good */
+    int sealed;           /* compiled code holds its top definition expanded without a guard */
+    int volatile_def;     /* its definition changed after being sealed: expanded with guards now */
+    struct Code **deps;   /* while sealed: the code with regions on it (rebuilt by each collection) */
+    uint32_t deps_len, deps_cap;
     const Native *native; /* kernel routine used when the stack is empty */
     uint32_t hash;
     /* Which source file put what here, so that loading a file again can take its definitions out
@@ -145,9 +151,19 @@ typedef struct {
     Val program, name;
     int parent, parent_src, tail;
 } TraceFrame;
+/* A definition expanded without a guard: instructions start..end-1 run its body while st's top
+   is still expected. Only stale code (see code_stale) checks that, before running start; it
+   then calls site, the op by name, instead. */
+typedef struct {
+    int start, end;
+    Stack *st;
+    Val expected;
+    Instr site;
+} Region;
 struct Code {
     int n;
     int trace_count;
+    int region_count; /* Regions after the traces, then region_first: n + 1 ints */
     uint8_t keep, inline_enabled;
     uint64_t epoch;
     Code *prev; /* older versions, kept while a frame may still be running them */
@@ -192,6 +208,11 @@ struct Machine {
     Val selector;
     jmp_buf *abort_jmp;
     uint64_t epoch; /* bumped when a specialization dependency may have changed */
+    /* Selector lists already checked and looked up, by address: a list's name cannot change and a
+       machine never removes a Stack from its table. Emptied after a collection, which may free a
+       list and reuse its address (gc_count). */
+    struct { List *selector; Stack *stack; } selector_cache[SELECTOR_CACHE_SIZE];
+    uint64_t selector_cache_gc;
     int optimize_instrs;
     uint32_t cur_file; /* id of the file whose load is running (0: none), see file_id */
     int private_ops; /* 0: `__` ops of source files are ordinary public ops (BO_NO_PRIVATE) */
@@ -220,6 +241,8 @@ int include_file(Machine *m, const char *path);
 int include_file_once(Machine *m, const char *path);
 void dump_stack(Machine *m, FILE *out);
 void gc_collect(Machine *m);
+#define CODE_INVALID UINT64_MAX /* a Code epoch no machine reaches: the code is stale for good */
+void stack_add_dep(Stack *s, Code *c);
 
 /* debugger.inc: the step driver, used by the WebAssembly host and by the prompt, where a
    BREAKPOINT or a step command pauses a line. debug_step returns a DBG_* state. */
@@ -245,5 +268,6 @@ int debug_start_text(Machine *m, const char *text, int stop);
 int debug_start_file(Machine *m, const char *path, int stop);
 
 extern size_t heap_alloc, heap_gc_at;
+extern uint64_t gc_count; /* collections so far: each may free lists and reuse their addresses */
 
 #endif

@@ -19,7 +19,7 @@ class OperationSpecializations(unittest.TestCase):
         if generic:
             env["BO_NO_OP_OPTIMIZATIONS"] = "1"
         if inline_stats:
-            env["BO_INLINE_STATS"] = "1"
+            env["BO_INLINE_STATS"] = str(int(inline_stats))
         with tempfile.TemporaryDirectory() as directory:
             dump = Path(directory) / "stack"
             result = subprocess.run(
@@ -29,11 +29,14 @@ class OperationSpecializations(unittest.TestCase):
             return result.returncode, result.stdout, result.stderr, dump.read_text()
 
     def test_inline_telemetry_is_opt_in_and_counts_guard_outcomes(self):
+        # f's call to succ is expanded without a guard until g redefines succ: the frame running
+        # stale code checks it and makes the call; succ is volatile then, and guarded after
         source = (
             '"include/std.bo" () INCLUDE '
             '(1 +) (succ) PUSH (succ) (f) PUSH 2 f '
-            '(2 () ADD) (+) PUSH 2 f '
-            '((3 () ADD) (succ) PUSH 4 succ) (g) PUSH g'
+            '(2 () ADD) (+) PUSH 2 f 2 f '
+            '(9) (h) PUSH (h drop) (k) PUSH k (8) (h) PUSH 2 f '
+            '((3 () ADD) (succ) PUSH 4 succ) (g) PUSH g 2 f'
         )
         ordinary = self.run_mode(source, False)
         self.assertNotIn("BO_INLINE_STATS", ordinary[2])
@@ -50,11 +53,61 @@ class OperationSpecializations(unittest.TestCase):
         self.assertIsNotNone(report, measured[2])
         counters = dict(field.split("=", 1) for field in report.split()[1:])
         for name in (
-            "inline_sites", "guard_hits", "guard_fallbacks",
-            "code_builds", "code_rebuilds",
+            "inline_sites", "guard_hits", "code_builds", "code_rebuilds",
+            "sealed_sites", "sealed_checks", "sealed_fallbacks", "volatile_defs",
         ):
             with self.subTest(counter=name):
                 self.assertGreater(int(counters[name]), 0)
+        self.assertIn("guard_fallbacks", counters)
+
+    def test_inline_telemetry_reports_why_sites_stay_calls(self):
+        size = " ".join(["0"] * 33)
+        source = (
+            "5 (limit) PUSH (limit () ADD) (uses-var) PUSH "
+            "(() DEPTH () DROP) (uses-prim) PUSH "
+            "((0) (no-such-op) () () IFTE) (uses-undef) PUSH "
+            "((1 2) () DROP) (uses-data) PUSH "
+            f"({size} 33 () ROLL) (uses-size) PUSH "
+            "((0) (self) () () IFTE) (self) PUSH "
+            "(1 uses-var uses-prim uses-undef uses-data uses-size () DROP self) (caller) PUSH "
+            "caller caller"
+        )
+        ordinary = self.run_mode(source, False)
+        measured = self.run_mode(source, False, inline_stats=2)
+        self.assertEqual(measured[0], 0, measured[2])
+        self.assertEqual((ordinary[1], ordinary[3]), (measured[1], measured[3]))
+        lines = measured[2].splitlines()
+        summary = next(line for line in lines if line.startswith("BO_INLINE_REJECTS "))
+        totals = {name: tuple(map(int, value.split("/")))
+                  for name, value in (field.split("=") for field in summary.split()[1:])}
+        details = {}
+        for line in lines:
+            if line.startswith("BO_INLINE_REJECT "):
+                fields = dict(field.split("=", 1) for field in line.split()[1:])
+                details[(fields["reason"], fields["site"], fields.get("item"))] = (
+                    int(fields["sites"]), int(fields["calls"]))
+        # caller's code is built once and run twice: one site, two calls each
+        expected = {
+            ("value", "uses-var", "limit"): (1, 2),
+            ("primitive", "uses-prim", "DEPTH"): (1, 2),
+            ("undefined", "uses-undef", "no-such-op"): (1, 2),
+            ("size", "uses-size", None): (1, 2),
+            # self is inlined into caller; the call inside it is never reached
+            ("recursive", "self", None): (1, 0),
+        }
+        for key, counts in expected.items():
+            with self.subTest(key=key):
+                self.assertEqual(details.get(key), counts)
+        # a data list is pushed as it is: it no longer keeps a definition out
+        self.assertFalse([key for key in details if key[1] == "uses-data"])
+        for reason, (sites, calls) in totals.items():
+            with self.subTest(reason=reason):
+                self.assertEqual(
+                    (sites, calls),
+                    tuple(map(sum, zip((0, 0), *(v for k, v in details.items() if k[0] == reason)))))
+        brief = self.run_mode(source, False, inline_stats=True)
+        self.assertIn("BO_INLINE_REJECTS ", brief[2])
+        self.assertNotIn("BO_INLINE_REJECT ", brief[2])
 
     def test_value_lists_run_by_map_are_not_compiled(self):
         builds = []
@@ -103,11 +156,46 @@ class OperationSpecializations(unittest.TestCase):
             "(inc) (inc) @ (inc) POP (inc) POP",
             # Lists run by loop, catch and apply inline too, keeping late binding and frames.
             "(1 +) (succ) PUSH 0 (dup 5 <) (succ (2 +) (succ) PUSH) loop",
+            # Each change below leaves the caller's code in place (no epoch change), and its next call
+            # must see the new definition, also when it changes while its stack is current (@): a guard
+            # in the register loop must not read that stack before it is written back.
+            "(1 +) (inc) PUSH (2 +) (inc) PUSH (DROP) (zap) PUSH (inc) (f) PUSH ((inc) zap f) (g) PUSH 0 f g",
+            "(1 +) (inc) PUSH (inc) (f) PUSH 0 f (() DROP (5 +)) (inc) @ f",
+            "7 (inc) PUSH (swap 1 + swap) (inc) PUSH (() DROP inc) (inc) @ (inc) SNAPSHOT",
+            "7 (inc) PUSH (swap 1 + swap) (inc) PUSH ((inc () DROP inc) apply) (inc) @ (inc) SNAPSHOT",
+            "(1 +) (inc) PUSH (2 +) (inc) PUSH (inc) (f) PUSH 0 f (inc) DROP f",
+            "(1 +) (inc) PUSH (inc) (f) PUSH 0 f (inc) CLEAR (f) () catch",
+            "(1 +) (inc) PUSH (inc) (f) PUSH 0 f (inc) DELETE (f) () catch",
             "(3) (limit) PUSH 0 (dup limit <) (1 + (5) (limit) PUSH) loop",
             '(1 +) (succ) PUSH ("x" succ) () catch',
             '((1) ("x" 1 + 0) (0) ifte 0) (bad) PUSH (bad 0) (f) PUSH '
             "(drop () BACKTRACE (TRACE) PUSH) (EXCEPTION) PUSH "
             "0 (dup 1 <) (f drop 1 +) loop (TRACE) POP",
+            # Pure primitives (UNIT, CONSL, CONSR, UNCONSL, UNCONSR, TYPE, UNITTYPE) run in place in
+            # inlined bodies: results, errors, backtraces, and selectors as when called through a frame.
+            "(() UNIT () UNCONSL () CONSR () TYPE) (leaves) PUSH (leaves) (f) PUSH 7 f",
+            "(() UNCONSL) (head) PUSH (head) (f) PUSH (() f) () catch (5 f) () catch",
+            "(5 () UNCONSL 0) (bad) PUSH (bad 0) (f) PUSH (drop () BACKTRACE (TRACE) PUSH) (EXCEPTION) PUSH 0 (dup 1 <) (f drop 1 +) loop (TRACE) POP",
+            "(1 2) (L) PUSH ((L) UNCONSL) (popl) PUSH (popl) (f) PUSH f (L) SNAPSHOT",
+            "(1 2) (L) PUSH (UNCONSL) (unc) PUSH (unc) (f) PUSH (L) f (L) SNAPSHOT",
+            # Data lists in inlined bodies are pushed as they are; what runs them later compiles them.
+            "((1 2 3) () UNCONSL) (f) PUSH (f) (g) PUSH g",
+            "(1 +) (inc) PUSH ((inc)) (q) PUSH (q) (f) PUSH 5 f apply (10 +) (inc) PUSH 5 f apply",
+            "((9) (1) (11) (22) ifte) (h) PUSH (h) (f) PUSH f",
+            "((1 2) () DROP) (d) PUSH 0 (dup 3 <) (d 1 +) loop",
+            "((x y) 5 () UNCONSL) (bad) PUSH (bad 0) (f) PUSH (drop () BACKTRACE (TRACE) PUSH) (EXCEPTION) PUSH 0 (dup 1 <) (f drop 1 +) loop (TRACE) POP",
+            # A selector is checked and looked up once: whether its stack exists is still decided each time,
+            # and an invalid one fails every time.
+            "((nosuch) EXISTS) (chk) PUSH chk 5 (nosuch) PUSH chk (nosuch) DELETE chk 6 (nosuch) PUSH chk (nosuch) SNAPSHOT",
+            "((1) DEPTH) (bad) PUSH (bad) () catch (bad) () catch",
+            "0 (n) PUSH 0 (dup 5 <) ((n) POP 1 + (n) PUSH 1 +) loop (n) TOP",
+            # Definitions expanded without guards: a frame running code compiled before a change checks the
+            # regions it reaches (outermost first) and calls the changed ones by name.
+            "(1 +) (inc) PUSH (inc inc) (inc2) PUSH ((10 +) (inc) PUSH 0 inc2) (f) PUSH f",
+            "(1 +) (inc) PUSH (inc inc) (inc2) PUSH ((x) (inc) PUSH 0 inc2) (f) PUSH (drop () BACKTRACE (TRACE) PUSH) (EXCEPTION) PUSH f (TRACE) POP",
+            "(1 +) (inc) PUSH ((5 +) (inc) PUSH 0 inc) (f) PUSH f (x) (inc) PUSH (drop () BACKTRACE (TRACE) PUSH) (EXCEPTION) PUSH f (TRACE) POP",
+            "() (mark) PUSH ((1) mark) (e) PUSH (() BACKTRACE e mark) (f) PUSH f",
+            "(1 +) (inc) PUSH (inc inc 0 +) (inc2) PUSH ((x) (inc) PUSH 0 inc2 1 +) (f) PUSH (drop () BACKTRACE (TRACE) PUSH) (EXCEPTION) PUSH f 7 (TRACE) POP",
             # Lists of values run without code, on the current stack.
             '(1 2 3) apply (4 (5 6) "ab") apply () apply',
             "5 (X) PUSH (6 7) (X) APPLY (X) SNAPSHOT",
