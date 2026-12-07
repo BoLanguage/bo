@@ -552,6 +552,41 @@ static void check_inline_limits(Machine *m) {
         m->ctl_len = depth;
         m->paused = 0;
     }
+
+    /* nested lists are inlined only as operands of literal control flow compiled to jumps */
+    run(m, "((1) (11) (22) ifte) (LIMIT-BRANCH) PUSH ((7) (8) (9) drop drop) (LIMIT-DATA) PUSH "
+           "(LIMIT-BRANCH LIMIT-DATA) (LIMIT-CONTROL) PUSH");
+    m->data->len = 0;
+    run(m, "LIMIT-CONTROL");
+    assert(m->data->len == 2 && as_num(m->data->items[0]) == 11 && is_list(m->data->items[1]));
+    Code *control = direct_op_code(m, "LIMIT-CONTROL");
+    int branches = 0;
+    for (int i = 0; i < control->n; i++) branches += control->instrs[i].kind == I_BR;
+    assert(inline_guard_count(control) == (m->optimize_instrs ? 1 : 0));
+    assert(branches == (m->optimize_instrs ? 1 : 0));
+    assert(control->instrs[control->n - 1].kind == I_SITE);
+
+    /* control flow inlined at the depth limit could not compile to jumps: its chain stays calls */
+    for (int depth = 5; depth <= 6; depth++) {
+        assert(snprintf(source, sizeof source, "((1) (12) (0) ifte) (LIMIT-J%d-0) PUSH", depth)
+               < (int)sizeof source);
+        run(m, source);
+        for (int i = 1; i < depth; i++) {
+            assert(snprintf(source, sizeof source,
+                            "(LIMIT-J%d-%d) (LIMIT-J%d-%d) PUSH", depth, i - 1, depth, i)
+                   < (int)sizeof source);
+            run(m, source);
+        }
+        assert(snprintf(name, sizeof name, "LIMIT-JUMP-%d", depth) < (int)sizeof name);
+        assert(snprintf(source, sizeof source,
+                        "(LIMIT-J%d-%d) (%s) PUSH %s", depth, depth - 1, name, name)
+               < (int)sizeof source);
+        m->data->len = 0;
+        run(m, source);
+        assert(m->data->len == 1 && as_num(m->data->items[0]) == 12);
+        Code *code = direct_op_code(m, name);
+        assert(inline_guard_count(code) == (m->optimize_instrs && depth == 5 ? 5 : 0));
+    }
     m->data->len = 0;
 }
 

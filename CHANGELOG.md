@@ -2,6 +2,21 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read for their banner and `--version`.
 
+## 0.8.0 (2026-12-07)
+
+- Breaking: the library op `inline` in `include/optimization.bo` is now `bind` ( L -- L' ), with the same behavior: `(fib) TOP bind (fib) PUSH`. Its defining property is early binding (the copy keeps the definitions its ops have now, as PostScript's `bind` does), while "inlining" usually means a transformation that does not change what a program does, which is what the C runtime's guarded inlining is. Its private helpers are renamed to match (`__bind`, `__bindstep`, `__bindop`, `__binding`), and `tests/test_inline.py` is now `tests/test_bind.py`.
+
+- The C runtime's guarded inlining reaches more code and costs less per call (five-run medians, `bench/compare`): recursive Fibonacci of 32 0.94 s → 0.52 s, the top-level counting `loop` 1.23 s → 0.39 s, `calls` 0.37 s → 0.18 s, `collatz` 0.57 s → 0.47 s, `pipeline` 0.88 s → 0.69 s. Behavior is unchanged: the C/Python differential suite reports no mismatches.
+  - Inline guards whose definition is still current run in the register loop instead of leaving it for the cold path.
+  - Lists run by primitives such as `LOOP`, `IFTE`, `APPLY` and `catch` are now compiled with inlining, like named-operation bodies; a top-level form, which runs once, still makes ordinary calls.
+  - A list of values with no ops, such as the unit each element of `map` or `filter` reaches its callback as, is pushed directly instead of being compiled for a single run (`pipeline` built code 501,031 times, now 1,027).
+  - Inlined definitions may contain literal `ifte` and `loop` whose operand lists compile to jumps, so ops such as `<` (`((swap -) (1) (0) ifte)`) are inlined; other nested lists are still data and keep a definition out.
+
+- Documented the measurements, design and new coverage in `bench/guarded_inlining.md` (section 6), with optimized/generic, C/Python, white-box and telemetry tests for the new paths.
+
+- Recorded in `bench/guarded_inlining.md` (section 7) why the library op `bind` stays (recursive Fibonacci of 32: 0.31 s with it, 0.50 s with the runtime inliner alone; it binds definitions early, and it is the only inliner the Python runtime has), that binding down to primitives is as fast as stopping at wrappers in the optimized C runtime and faster elsewhere (generic C 2.15 s vs 3.66 s; Python fib(22) 1.19 s vs 1.61 s), and why the C runtime's wrapper specialization table cannot go yet (without it the benchmarks run 4-68% slower, because each wrapper gets its own guard, `k pick`/`k roll` no longer fold, and tail `rec` is no longer a jump), with the prerequisites for removing it.
+
+
 ## 0.7.1 (2026-12-07)
 
 - Added conservative guarded inlining for small, safe C-runtime named-operation bodies, with per-call-site definition checks, bounded expansion, and ordinary fallback after redefinition. Optimized/generic and C/Python regressions cover late binding, recursion, definition-stack execution, and expansion limits.

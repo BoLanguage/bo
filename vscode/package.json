@@ -2,7 +2,7 @@
   "name": "bolang",
   "displayName": "BoLang",
   "description": "Syntax highlighting for Bo, a minimal concatenative language",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "license": "MIT",
   "publisher": "mauro-di-nuzzo",
   "repository": {

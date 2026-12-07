@@ -25,7 +25,7 @@ Notes on the standard library:
 
 - The focused `Value` module provides total predicates for numbers, lists, units, integral values, and stack keys; `std.bo` forwards them as `isnumber`, `islist`, `isunit`, `isinteger`, and `isselector`.
 
-- `inline` expands a program ahead of time: `(fib) TOP inline (fib) PUSH` replaces the definition of `fib` with a copy in which the ops it calls are written out, down to primitives, which saves a call for each of them. The copy keeps the definitions those ops had when it was made; push the original back, or inline again, to follow later changes. It treats every nested list as code, except selectors, so inline programs, not data that names defined ops.
+- `bind` binds a program early: `(fib) TOP bind (fib) PUSH` replaces the definition of `fib` with a copy in which the ops it calls are written out, down to primitives, which saves a call for each of them. Unlike an ordinary call, which looks up an op's definition when it runs, the copy keeps the definitions those ops had when it was made; push the original back, or bind again, to follow later changes. It treats every nested list as code, except selectors, so use it on programs, not on data that names defined ops.
 
 - Comparison ops return `1` or `0`.
 

@@ -121,7 +121,7 @@ enum { H_COLD, H_PUSH, H_NOP, H_JMP, H_BR, H_DROP, H_ADD, H_SUB, H_MUL, H_EQ, H_
        H_PICKK, H_ROLLK, /* k PICK, k ROLL with the literal k folded in: ins->a = k + 1 */
        H_REC, H_REC0, /* tail (label) REC and tail rec: a jump to the start of the running lambda */
        /* primitives called directly, with the () selector checked at run time */
-       H_PADD, H_PSUB, H_PMUL, H_PDIV, H_PIDIV, H_PEQ, H_PDROP, H_PPICK, H_PROLL,
+       H_PADD, H_PSUB, H_PMUL, H_PDIV, H_PIDIV, H_PEQ, H_PDROP, H_PPICK, H_PROLL, H_GUARD,
        H_COUNT };
 
 enum {

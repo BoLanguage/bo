@@ -189,12 +189,22 @@ static Frame *push_code_with_inlining(Machine *m, Val lst, int inline_enabled) {
 }
 
 static Frame *push_code(Machine *m, Val lst) {
-    return push_code_with_inlining(m, lst, 0);
+    return push_code_with_inlining(m, lst, 1);
 }
 
 /* execute a stack element: a list is unwrapped into the program, a number is pushed */
 static void enter(Machine *m, Val el) {
     if (is_list(el)) {
+        List *l = as_list(el);
+        /* a list of values run once, such as a unit from map, is not worth compiling */
+        if (!l->code && !m->stepping && !m->step_cold && !m->handling) {
+            uint32_t k = 0;
+            while (k < l->len && !is_op(l->items[k])) k++;
+            if (k == l->len) {
+                for (k = 0; k < l->len; k++) data_push(m, l->items[k]);
+                return;
+            }
+        }
         trim(m);
         push_code(m, el);
     } else {
@@ -815,6 +825,7 @@ static int hot_of(const Instr *ins) {
     case I_JMP: return H_JMP;
     case I_BR: case I_BRL: return H_BR;
     case I_LOOP_GUARD: return H_NOP;
+    case I_INLINE_GUARD: return H_GUARD;
     }
     return H_COLD;
 }
@@ -931,17 +942,45 @@ static int active_definition(Cb *b, Val definition) {
     return 0;
 }
 
-static int inline_definition_safe(Machine *m, Val definition, Val *path, int path_len) {
-    for (int i = 0; i < path_len; i++)
-        if (path[i] == definition) return 1;
-    if (!is_list(definition) || path_len >= INLINE_MAX_DEPTH + 1) return 0;
-    List *body = as_list(definition);
-    if (body->len > INLINE_DEF_MAX_ITEMS) return 0;
-    path[path_len++] = definition;
+/* Item i of body is a literal (c) (t) (e) ifte or (c) (b) loop (or its primitive with the ()
+   selector) that compile_list turns into jumps: how many items before it are its operands, or 0. */
+static int jump_operands(Machine *m, List *body, uint32_t i) {
+    Val v = body->items[i];
+    Stack *st = stack_lookup(m, list_of1(v), 0);
+    for (int loop = 0; loop < 2; loop++) {
+        const char *op = loop ? "loop" : "ifte", *primitive = loop ? "LOOP" : "IFTE";
+        int k = loop ? 2 : 3, sel = is_primitive(st, primitive);
+        if (!sel && !is_default_wrapper(m, st, v, op, primitive)) continue;
+        if (i < (uint32_t)(k + sel)) return 0;
+        if (sel && (!is_list(body->items[i - 1]) || as_list(body->items[i - 1])->len)) return 0;
+        for (int j = 1; j <= k; j++)
+            if (!is_list(body->items[i - (uint32_t)sel - (uint32_t)j])) return 0;
+        return k + sel;
+    }
+    return 0;
+}
+
+static int inline_definition_safe(Machine *m, Val definition, Val *path, int path_len, int depth);
+
+/* The items of body, compiled at depth, use only locked primitives, safe definitions, and
+   nested lists that are the operands of literal control flow compiled to jumps. */
+static int inline_body_safe(Machine *m, List *body, Val *path, int path_len, int depth) {
+    uint32_t operands_end = 0; /* items before this index are jump operands checked as code */
     for (uint32_t i = 0; i < body->len; i++) {
         Val item = body->items[i];
         if (is_list(item)) {
-            if (as_list(item)->len) return 0;
+            if (i < operands_end || !as_list(item)->len) continue;
+            /* a non-empty list is code only as an operand of the jump control flow ahead */
+            uint32_t j = i;
+            while (j < body->len && is_list(body->items[j])) j++;
+            int k = j < body->len && is_op(body->items[j]) && depth < INLINE_MAX_DEPTH
+                        ? jump_operands(m, body, j) : 0;
+            if (!k || j - (uint32_t)k > i) return 0;
+            for (uint32_t o = j - (uint32_t)k; o < j; o++)
+                if (!inline_body_safe(m, as_list(body->items[o]), path, path_len, depth + 1))
+                    return 0;
+            operands_end = j + 1;
+            i = j; /* the ifte or loop itself compiles to jumps, not a call */
             continue;
         }
         if (!is_op(item)) continue;
@@ -952,10 +991,21 @@ static int inline_definition_safe(Machine *m, Val definition, Val *path, int pat
             continue;
         }
         if (!st->len || !is_list(st->items[st->len - 1])) return 0;
-        if (!inline_definition_safe(m, st->items[st->len - 1], path, path_len))
+        if (!inline_definition_safe(m, st->items[st->len - 1], path, path_len, depth + 1))
             return 0;
     }
     return 1;
+}
+
+/* the definition, compiled at depth when inlined, can be expanded */
+static int inline_definition_safe(Machine *m, Val definition, Val *path, int path_len, int depth) {
+    for (int i = 0; i < path_len; i++)
+        if (path[i] == definition) return 1;
+    if (!is_list(definition) || path_len >= INLINE_MAX_DEPTH + 1) return 0;
+    List *body = as_list(definition);
+    if (body->len > INLINE_DEF_MAX_ITEMS) return 0;
+    path[path_len++] = definition;
+    return inline_body_safe(m, body, path, path_len, depth);
 }
 
 static int fold_literal_site(Machine *m, Cb *b, Stack *st, Val name,
@@ -1080,12 +1130,14 @@ static void compile_list(Machine *m, Cb *b, List *l, int depth, int trace_tail,
             Val definition = st && st->len ? st->items[st->len - 1] : 0;
             if (can && b->inline_enabled && !m->step_cold && !m->handling &&
                 depth < INLINE_MAX_DEPTH &&
+                /* room for the whole expansion, so its control flow still compiles to jumps */
+                b->n + 4 * INLINE_TOTAL_MAX_ITEMS < INLINE_MAX_OPS &&
                 is_list(definition) && !active_definition(b, definition) &&
                 wrapper_specialization(m, st, v) == H_COLD &&
                 b->inline_items + as_list(definition)->len <= INLINE_TOTAL_MAX_ITEMS) {
                 Val path[INLINE_MAX_DEPTH + 1];
                 memcpy(path, b->active_defs, (size_t)b->active_count * sizeof(Val));
-                if (inline_definition_safe(m, definition, path, b->active_count)) {
+                if (inline_definition_safe(m, definition, path, b->active_count, depth + 1)) {
                     if (inline_stats_enabled) {
                         inline_stats.inline_sites++;
                         inline_stats.expanded_items += as_list(definition)->len;
@@ -1246,7 +1298,7 @@ static void run_loop(Machine *m) {
                         &&L_COLD, &&L_PUSH, &&L_NOP, &&L_JMP, &&L_BR, &&L_DROP, &&L_ADD,
                         &&L_SUB, &&L_MUL, &&L_EQ, &&L_DIV, &&L_IDIV, &&L_PICKK, &&L_ROLLK,
                         &&L_REC, &&L_REC0, &&L_PADD, &&L_PSUB, &&L_PMUL, &&L_PDIV, &&L_PIDIV,
-                        &&L_PEQ, &&L_PDROP, &&L_PPICK, &&L_PROLL};
+                        &&L_PEQ, &&L_PDROP, &&L_PPICK, &&L_PROLL, &&L_GUARD};
 #define NEXT() do { ins = &c->instrs[i]; goto *T[ins->hot]; } while (0)
 #define NUM2 (len >= 2 && is_num(it[len - 2]) && is_num(it[len - 1]))
 #define XY double x = as_num(it[len - 2]), y = as_num(it[len - 1])
@@ -1345,6 +1397,16 @@ static void run_loop(Machine *m) {
                     memmove(&it[pos], &it[pos + 1], k * sizeof(Val));
                     it[len - 3] = t;
                     len -= 2; i++; NEXT();
+                }
+                /* the inlined definition is still current: run its body; otherwise the cold path
+                   makes the ordinary call */
+                L_GUARD: {
+                    Stack *gs = ins->st;
+                    if (m->stepping | m->step_cold | m->handling || !gs->exists || !gs->len ||
+                        gs->items[gs->len - 1] != ins->expected)
+                        goto L_COLD;
+                    if (collect_inline_stats) inline_stats.guard_hits++;
+                    i++; NEXT();
                 }
                 L_COLD:
                     d->len = len;
@@ -1506,7 +1568,7 @@ static void run_loop(Machine *m) {
 void machine_run(Machine *m, Val lst) {
     size_t saved = m->base;
     m->base = m->ctl_len;
-    push_code(m, lst);
+    push_code_with_inlining(m, lst, 0); /* a top-level form runs once: its calls stay ordinary */
     run_loop(m);
     m->base = saved;
 }

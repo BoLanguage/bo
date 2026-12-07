@@ -56,6 +56,21 @@ class OperationSpecializations(unittest.TestCase):
             with self.subTest(counter=name):
                 self.assertGreater(int(counters[name]), 0)
 
+    def test_value_lists_run_by_map_are_not_compiled(self):
+        builds = []
+        for count in (10, 200):
+            source = (
+                '"include/std.bo" () INCLUDE '
+                f"1 {count} : (apply dup * unit) map (apply 2 mod 0 =) filter"
+            )
+            returncode, _, stderr, _ = self.run_mode(source, False, inline_stats=True)
+            self.assertEqual(returncode, 0, stderr)
+            report = next(line for line in stderr.splitlines()
+                          if line.startswith("BO_INLINE_STATS "))
+            counters = dict(field.split("=", 1) for field in report.split()[1:])
+            builds.append(int(counters["code_builds"]))
+        self.assertEqual(builds[0], builds[1])
+
     def test_specialized_execution_matches_generic(self):
         prefix = '"include/std.bo" () INCLUDE '
         cases = []
@@ -86,6 +101,23 @@ class OperationSpecializations(unittest.TestCase):
             # Run an op while its definition stack is also the current data stack.
             "7 (inc) PUSH (swap 1 + swap) (inc) PUSH "
             "(inc) (inc) @ (inc) POP (inc) POP",
+            # Lists run by loop, catch and apply inline too, keeping late binding and frames.
+            "(1 +) (succ) PUSH 0 (dup 5 <) (succ (2 +) (succ) PUSH) loop",
+            "(3) (limit) PUSH 0 (dup limit <) (1 + (5) (limit) PUSH) loop",
+            '(1 +) (succ) PUSH ("x" succ) () catch',
+            '((1) ("x" 1 + 0) (0) ifte 0) (bad) PUSH (bad 0) (f) PUSH '
+            "(drop () BACKTRACE (TRACE) PUSH) (EXCEPTION) PUSH "
+            "0 (dup 1 <) (f drop 1 +) loop (TRACE) POP",
+            # Lists of values run without code, on the current stack.
+            '(1 2 3) apply (4 (5 6) "ab") apply () apply',
+            "5 (X) PUSH (6 7) (X) APPLY (X) SNAPSHOT",
+            "(8 9) (Y) @ (Y) SNAPSHOT",
+            # Inlined definitions may hold literal control flow compiled to jumps.
+            "((ifte) POP drop) (CHANGE) PUSH ((1) (11) (22) ifte) (choose) PUSH "
+            "(CHANGE choose) (CHECK) PUSH (CHECK) () catch",
+            '((1) ("x" 1 +) (0) ifte) (bad) PUSH (bad) (f) PUSH (f) () catch',
+            "(0 (dup 3 <) (1 +) loop) (count3) PUSH (count3 count3 +) (f) PUSH f",
+            "(2 <) (small) PUSH ((dup small) (1 +) (2 -) ifte) (step) PUSH 0 step 5 step",
             "(drop) () catch", "(1 +) () catch", '(1 "x" +) () catch',
             '(1 "x" -) () catch', '(1 "x" *) () catch',
             '(1 "x" /) () catch', '(1 "x" //) () catch',

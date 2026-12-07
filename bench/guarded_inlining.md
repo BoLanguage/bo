@@ -1,6 +1,6 @@
 
 This document covers the status at v0.7.0, the work done at v0.7.1 (optimization),
-and what remains to be done.
+the follow-up hot-path work (see "6. Follow-up" below), and what remains to be done.
 
 
 # Design and plan: guarded inlining in the C runtime
@@ -14,7 +14,8 @@ can change, so compiled code must not permanently bind an ordinary op.
 
 Profiling recursive Fibonacci of 32 previously showed substantial time spent
 entering and leaving frames (`site_slow`, `push_code`, `frame_push`, and frame
-dispatch), rather than in arithmetic. The existing `inline` op in
+dispatch), rather than in arithmetic. The existing `inline` op (since renamed
+`bind`, see section 7) in
 `include/optimization.bo` binds definitions ahead of time; it improved the
 reported fib(32) time from 1.45 s to 0.33 s. The C runtime already has:
 
@@ -203,11 +204,13 @@ The first conservative implementation is in place:
   list definitions. Non-empty nested lists, unknown/dynamic operations,
   context-changing primitives, breakpoints, and `BACKTRACE` are excluded.
   Recursive calls remain ordinary guarded/dynamic calls once their definition
-  is already active.
+  is already active. (The follow-up admits nested lists that are operands of
+  literal `ifte`/`loop` compiled to jumps; see section 6.)
 - Top-level source calls remain ordinary calls; inlining is enabled while
-  compiling named-operation bodies. Debug/step and active error-handler
-  execution use the ordinary path. Captured definitions and virtual frame
-  metadata are retained by GC.
+  compiling named-operation bodies (and, after the follow-up, lists run by
+  `LOOP`, `IFTE`, `APPLY`, `catch`, and similar primitives). Debug/step and
+  active error-handler execution use the ordinary path. Captured definitions
+  and virtual frame metadata are retained by GC.
 - Guard fallback resumes after the whole expanded region and preserves tail
   behavior. Existing wrapper and literal-control-flow specializations remain.
 
@@ -287,6 +290,11 @@ variant compiles them together and uses that specialization. This identifies
 the slowdown as a top-level form-boundary effect, not guarded inlining.
 No runtime change was made: restoring cross-form specialization would need to
 preserve the top-level backtrace semantics that motivated separate execution.
+The follow-up (section 6) found that the larger cost was elsewhere: lists run
+by `LOOP` were compiled without inlining, so every `dup`, `rot`, and `swap` in
+the condition and body was a separate call. Inlining them brings the
+top-level `loop` workload to 0.39 s without merging forms (the named-body
+variant measured 0.49 s before the follow-up).
 
 #### Final hardening checks
 
@@ -383,7 +391,178 @@ list workloads first. If callback dispatch is material, evaluate narrowly
 scoped fast paths for `APPLY` on a one-element list and `UNIT`; also measure
 `map`'s named-stack and `consr` work before optimizing the callback.
 
-Runtime-built quotations such as `(dup *) {} map` do not inherently evade
+Runtime-built quotations such as `(dup *) {} map` (with `((apply) consl (unit) consr) ({}) PUSH`)
+do not inherently evade
 compile-time recognition: once a list value is compiled, it is still a list
 definition. Any proposed pattern optimization should be based on measured
 workloads rather than only source-text matching.
+
+Measurement (section 6) showed that the dominant per-element cost in `map` and
+`filter` was not callback dispatch but compilation: each element reaches the
+callback as a fresh unit list, which `apply` compiled and ran once
+(`pipeline` reported 501,031 code builds). Such lists of values are now pushed
+directly, without code.
+
+### 6. Follow-up: hot-path work after v0.7.1
+
+Four changes, each measured and validated separately, in this order:
+
+1. **Guards in the register loop.** `I_INLINE_GUARD` was cold, so each hit
+   (21 million in `fib`) left the threaded loop and re-entered it. It now has
+   a hot label, `H_GUARD`: when the captured definition is still on top of its
+   stack (and the machine is not stepping or handling an error) it falls
+   through to the inlined body; anything else leaves through the cold path,
+   which makes the ordinary call as before. Hits are counted in both paths.
+2. **Inlining in lists run by primitives.** `push_code`, used by `LOOP`,
+   `IFTE`, `APPLY`, `catch`, `call`, and similar primitives, compiled without
+   inlining. It now inlines; only `machine_run`, which runs a top-level form
+   once, keeps ordinary calls, as before. The distinction was not a guarantee
+   anyway: a list compiled with inlining kept that code for every later entry.
+3. **Lists of values run without code.** `enter` pushes the elements of a
+   list that holds no ops and has no code yet, instead of compiling it, unless
+   the machine is stepping or handling an error. Such a list cannot fail or
+   appear in a backtrace while it runs.
+4. **Literal control flow inside inlined definitions.** The safety check
+   rejected any non-empty nested list, which excluded `<`
+   (`((swap -) (1) (0) ifte)`) and therefore most loop conditions. Nested lists
+   are now accepted when they are the operands of a literal `ifte` or `loop`
+   (wrapper or primitive with `()`) that `compile_list` turns into jumps; the
+   operands are checked as code. The check passes the depth at which the
+   definition will compile, so it accepts control flow only where jump
+   compilation is available, and an inline site requires room below
+   `INLINE_MAX_OPS` for the whole expansion. Other nested lists are still
+   data and still block inlining.
+
+Five-run medians in seconds (`run.py --repeat 5 --compare-generic`; telemetry
+disabled; all results verified):
+
+| Workload | v0.7.1 optimized | Follow-up optimized | Follow-up generic |
+| --- | ---: | ---: | ---: |
+| `fib` | 0.9443 | 0.5161 | 4.3451 |
+| `loop` | 1.2268 | 0.3901 | 3.9827 |
+| `collatz` | 0.5725 | 0.4653 | 4.3349 |
+| `pipeline` | 0.8791 | 0.6887 | 1.1168 |
+| `calls` | 0.3671 | 0.1783 | 1.4673 |
+| `rebind` | 0.6317 | 0.5645 | 1.2377 |
+
+Intermediate three-run medians after changes 1-3 were `fib` 0.73, `loop`
+0.51, `collatz` 0.47, `pipeline` 0.70, `calls` 0.24, and `rebind` 0.58 s;
+change 4 accounts for the rest of the `fib`, `loop`, and `calls` gains.
+`pipeline` code builds fell from 501,031 to 1,027.
+
+New coverage: optimized-versus-generic and C-versus-Python cases for
+redefinition inside a loop body and condition, an error through an op inlined
+into a `catch` body, a backtrace from an `EXCEPTION` handler through inlined
+non-tail frames inside a loop body, lists of values run by `apply`, `APPLY`
+on a named stack, and `@`, and inlined definitions holding `ifte` and `loop`
+(including `ifte` removed while such code runs). C white-box checks pin that a
+definition with a data list is not inlined while one with literal `ifte` is
+(as jumps), and that control flow at the depth limit leaves the chain as
+calls. A telemetry test checks that `map` and `filter` do not build code per
+element.
+
+Validation:
+
+```sh
+make -C c
+.venv/bin/python -m unittest tests.test_c_op_values \
+  tests.test_c_op_specializations tests.test_debug tests.test_op_execution \
+  tests.test_bind
+make -C c test
+env -u BO_INLINE_STATS -u BO_NO_OP_OPTIMIZATIONS \
+  .venv/bin/python bench/compare/run.py --repeat 5 --compare-generic \
+  --workload fib --workload loop --workload collatz --workload pipeline \
+  --workload calls --workload rebind
+```
+
+The focused suite passed 94 tests; the differential target reported 568
+snippets and zero mismatches. The C operation tests passed in optimized and
+generic modes under AddressSanitizer and UndefinedBehaviorSanitizer, with the
+flags given in section 4.
+
+Remaining candidates, each needing its own measurement and tests:
+
+- Sites whose definition keeps changing (`rebind`: one fallback per round).
+  The fallback clears the stack pointer and looks the op up again; it could
+  reuse `ins->st` while that stack exists. A per-site miss counter could turn
+  a guard that keeps failing into a plain call, or rebuild against the new
+  definition.
+- `inline_definition_safe` walks the whole definition tree at every site;
+  caching the result per list and epoch would reduce compile time.
+- Benchmark noise between runs is a few percent, similar to some reported
+  differences. Counting `instructions:u` with `perf stat -r 10` alongside
+  wall-clock times would make small comparisons more reliable.
+
+### 7. Findings: the `bind` op and the wrapper table
+
+**The library op remains useful, renamed `bind`.** Recursive Fibonacci of 32
+with `(fib) TOP bind (fib) PUSH` (then called `inline`) ran in 0.31-0.32 s
+against 0.50-0.52 s with the runtime inliner alone (three runs each). The
+expanded program has no guards (5,645 guard hits against 28 million) and is
+not limited by the runtime's item budget or depth. It also means something
+different: it binds the definitions as they are when it runs, whereas the
+runtime inliner must keep late binding. And it is the only way to remove calls
+in the Python reference runtime, which has no automatic inlining.
+
+The op was renamed because "inlining" usually names a transformation that
+does not change what a program does (a hint in C; in Factor, redefining an
+inline word recompiles its callers). The op's defining property is early
+binding, as in PostScript's `bind`, which replaces operator names in a
+procedure with their current values. "Inlining" now refers only to the
+runtime's guarded transformation.
+
+**Binding down to primitives is the fastest form; stopping at wrappers would
+not help.** Two copies of the bound `fib` body, identical except that one
+writes `() PICK`, `() ROLL`, `() SUB`, `() ADD`, and `() IFTE` and the other
+`pick`, `roll`, `-`, `+`, and `ifte`:
+
+| Runtime | Primitives | Wrappers |
+| --- | ---: | ---: |
+| C optimized, fib(32), 3 runs | 0.30-0.34 s | 0.33-0.35 s |
+| C generic, fib(32), 3 runs | 2.15-2.19 s | 3.66-3.67 s |
+| Python, fib(22), 2 runs | 1.18-1.20 s | 1.60-1.63 s |
+
+The C runtime fuses `() PRIM` and `k () PICK`/`k () ROLL` into the same
+instructions as the wrappers, without any guard, and the other runtimes save
+a call per wrapper. The wrapper table measured below is faster than the
+runtime's *guarded inlining of wrappers*, not than primitives written
+directly. A flag making `bind` stop at wrappers would therefore only be worth
+it to keep following redefinitions of wrappers such as `+`; if that need
+arises, a list of ops to leave unexpanded would be more general.
+
+**The wrapper specialization table cannot go yet.** A scratch build with
+`wrapper_specialization` and `fold_literal_site` disabled, everything else
+as in section 6, measured (three-run medians, seconds; guard hits from
+`BO_INLINE_STATS`):
+
+| Workload | Table on | Table off | Guard hits on → off |
+| --- | ---: | ---: | ---: |
+| `fib` | 0.51 | 0.75 | 28.2M → 67.0M |
+| `loop` | 0.40 | 0.67 | 30.0M → 70.0M |
+| `collatz` | 0.46 | 0.69 | 31.9M → 73.3M |
+| `pipeline` | 0.68 | 0.71 | 3.7M → 8.1M |
+| `calls` | 0.19 | 0.27 | 15.0M → 27.5M |
+| `rebind` | 0.57 | 0.63 | 6.0M → 16.0M |
+
+The table still provides three things the guarded inliner does not:
+
+- One epoch check per code block instead of a guard per wrapper: without it,
+  each `+`, `drop`, `pick`, and `roll` gets its own guard.
+- Folding of a literal `k` into `k pick`/`k roll`. With `dup` written as
+  `(0 pick)`, the `0` lies outside the inlined body of `pick`, behind the
+  fence, so the site becomes a checked `() PICK` instead of `H_PICKK`.
+- Tail `rec` as a jump (`H_REC0`): `REC` is not an inlinable primitive.
+
+Prerequisites before trying again, each with its own tests:
+
+1. Check one guard per inlined region. Inlined bodies hold only locked
+   primitives and jump-compiled control flow, which cannot redefine an op,
+   unless the current stack is itself a definition stack (`(inc) (inc) @`),
+   where `() DROP` can pop a definition. A per-stack flag, like
+   `invalidates_code`, could detect that case and keep per-site guards there.
+2. Fuse literals across an inlined-body boundary, pushing the consumed
+   literals back when the guard fails.
+3. Keep the tail `rec` jump without the table.
+
+Remove the table only when the table-off build is within noise of the current
+one on these workloads.

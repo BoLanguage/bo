@@ -38,6 +38,23 @@ OP_CASES = [
     '2 f (TRACE) POP',
     # Run an op while its definition stack is also the current data stack.
     '7 (inc) PUSH (swap 1 + swap) (inc) PUSH (inc) (inc) @ (inc) POP (inc) POP',
+    # Lists run by loop, catch and apply inline too, keeping late binding and logical frames.
+    '(1 +) (succ) PUSH 0 (dup 5 <) (succ (2 +) (succ) PUSH) loop',
+    '(3) (limit) PUSH 0 (dup limit <) (1 + (5) (limit) PUSH) loop',
+    '(1 +) (succ) PUSH ("x" succ) () catch',
+    '((1) ("x" 1 + 0) (0) ifte 0) (bad) PUSH (bad 0) (f) PUSH '
+    '(drop () BACKTRACE (TRACE) PUSH) (EXCEPTION) PUSH '
+    '0 (dup 1 <) (f drop 1 +) loop (TRACE) POP',
+    # Lists of values run without code, on the current stack.
+    '(1 2 3) apply (4 (5 6) "ab") apply () apply',
+    '5 (X) PUSH (6 7) (X) APPLY (X) SNAPSHOT',
+    '(8 9) (Y) @ (Y) SNAPSHOT',
+    # Inlined definitions may hold literal control flow compiled to jumps.
+    '((ifte) POP drop) (CHANGE) PUSH ((1) (11) (22) ifte) (choose) PUSH '
+    '(CHANGE choose) (CHECK) PUSH (CHECK) () catch',
+    '((1) ("x" 1 +) (0) ifte) (bad) PUSH (bad) (f) PUSH (f) () catch',
+    '(0 (dup 3 <) (1 +) loop) (count3) PUSH (count3 count3 +) (f) PUSH f',
+    '(2 <) (small) PUSH ((dup small) (1 +) (2 -) ifte) (step) PUSH 0 step 5 step',
     '(OP 2 3) unconsl consl',
     '"include/std.bo" require "include/stream.bo" require "include/io.bo" require 1 2 +',
     '"include/std.bo" require "include/stream.bo" include (stdin) DEPTH (stdout) DEPTH (stderr) DEPTH stdout (stdout) LOCKED',
@@ -57,9 +74,9 @@ OP_CASES = [
     '(OP (A B) 3) () map',
     '(1 2 3) (apply 1 + unit) map',
     '(1 2 3) 0 (apply +) foldl',
-    '(1 +) (inc) PUSH 0 (count) PUSH ((count) TOP count inc (inc inc) (inc) "ab" () nop) inline',
-    '((dup 2 <) () (dup 1 - fib swap 2 - fib +) ifte) (fib) PUSH (fib) TOP inline (fib) PUSH 15 fib',
-    '(3 1 2) (sort) TOP inline apply 10 (1 0 /) (drop 7) (try) TOP inline apply',
+    '(1 +) (inc) PUSH 0 (count) PUSH ((count) TOP count inc (inc inc) (inc) "ab" () nop) bind',
+    '((dup 2 <) () (dup 1 - fib swap 2 - fib +) ifte) (fib) PUSH (fib) TOP bind (fib) PUSH 15 fib',
+    '(3 1 2) (sort) TOP bind apply 10 (1 0 /) (drop 7) (try) TOP bind apply',
     '((1 2) (OP)) (3) append',
     '("bad name" selector) () catch',
     '"1 2 +" parse "x (y) 3.5 \\"q\\" ; c" parse "" parse',

@@ -25,7 +25,7 @@ Notes on the standard library:
 
 - The focused `Value` module provides total predicates for numbers, lists, units, integral values, and stack keys; `std.bo` forwards them as `isnumber`, `islist`, `isunit`, `isinteger`, and `isselector`.
 
-- `inline` expands a program ahead of time: `(fib) TOP inline (fib) PUSH` replaces the definition of `fib` with a copy in which the ops it calls are written out, down to primitives, which saves a call for each of them. The copy keeps the definitions those ops had when it was made; push the original back, or inline again, to follow later changes. It treats every nested list as code, except selectors, so inline programs, not data that names defined ops.
+- `bind` binds a program early: `(fib) TOP bind (fib) PUSH` replaces the definition of `fib` with a copy in which the ops it calls are written out, down to primitives, which saves a call for each of them. Unlike an ordinary call, which looks up an op's definition when it runs, the copy keeps the definitions those ops had when it was made; push the original back, or bind again, to follow later changes. It treats every nested list as code, except selectors, so use it on programs, not on data that names defined ops.
 
 - Comparison ops return `1` or `0`.
 
@@ -293,7 +293,7 @@ The encoding preserves structural equality and canonicalizes signed zero. It is 
 
 | Name | Type | Effect | Description |
 |---|---|---|---|
-| `inline` | derived | `( L -- L' )` | a copy of the program L with the definitions its ops have now written in their place, recursively, down to primitives: an op whose stack holds a list on top is replaced by the elements of that list, while an op whose stack holds a number or nothing (a variable, a primitive, an undefined op) stays, and so does an op met again inside its own expansion (recursion); nested lists are expanded as code too, except selectors such as (count), so a nested data list that names defined ops changes; L' runs as L does now, but no longer follows later redefinitions of the ops it expanded |
+| `bind` | derived | `( L -- L' )` | early binding: a copy of the program L with the definitions its ops have now written in their place, recursively, down to primitives: an op whose stack holds a list on top is replaced by the elements of that list, while an op whose stack holds a number or nothing (a variable, a primitive, an undefined op) stays, and so does an op met again inside its own expansion (recursion); nested lists are expanded as code too, except selectors such as (count), so a nested data list that names defined ops changes; L' runs as L does now, but no longer follows later redefinitions of the ops it expanded |
 
 ### Source
 
