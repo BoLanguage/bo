@@ -97,7 +97,7 @@ Both runtimes load the default-stack wrappers (`include/core.bo`) before the REP
 
 - **WASM tests**: `node web/test_debugger.mjs` (also run by `tests/test_wasm.py`).
 
-- **Benchmarks** (Python): `.venv/bin/python -m bench.bench`; micro benchmarks for the Bo standard library (comparison with other languages are not done): see [benchmarks](doc/benchmarks.md).
+- **Benchmarks**: `.venv/bin/python bench/compare/run.py --compare-no-inline` times the C runtime on small workloads also written in Python and MATLAB; `.venv/bin/python -m bench.bench` times the Python runtime on the standard library. Results and comparisons: see [benchmarks](doc/benchmarks.md).
 
 ## How to release
 

@@ -6,8 +6,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNNER = ROOT / "bench" / "compare" / "run.py"
-MIGRATION = ROOT / "bench" / "compare" / "migration.py"
-MICRO = ROOT / "bench" / "compare" / "micro.py"
 ARRAY_PARALLEL = ROOT / "bench" / "array_parallel.py"
 
 
@@ -46,21 +44,19 @@ class BenchmarkRunner(unittest.TestCase):
         for line in lines:
             self.assertIn("result=2178309", line)
 
-    def test_investigation_runners_reject_invalid_repeat(self):
-        for runner, extra in ((MIGRATION, ["--legacy-root", str(ROOT)]), (MICRO, [])):
-            with self.subTest(runner=runner):
-                result = subprocess.run([sys.executable, str(runner), *extra, "--repeat", "0"],
-                                        capture_output=True, text=True, timeout=30)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("--repeat must be positive", result.stderr)
-
-    def test_micro_runner_rejects_failed_runtime(self):
-        result = subprocess.run([sys.executable, str(MICRO), "--binary", "/bin/false",
-                                 "--repeat", "1"],
-                                capture_output=True, text=True, timeout=30)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("exit=1", result.stderr)
-        self.assertNotIn("median=", result.stdout)
+    @unittest.skipUnless((ROOT / "c/bo").exists(), "c/bo is not built")
+    def test_selected_workload_compares_inlining(self):
+        result = subprocess.run(
+            [sys.executable, str(RUNNER), "--workload", "calls", "--repeat", "1",
+             "--compare-no-inline", "--compare-generic"],
+            cwd=ROOT, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual([line.split()[2] for line in lines],
+                         ["specialized", "no-inline", "generic"])
+        for line in lines:
+            self.assertIn("result=5000000", line)
 
     @unittest.skipUnless((ROOT / "c/bo").exists(), "c/bo is not built")
     def test_array_parallel_runner_validates_and_measures(self):
@@ -81,15 +77,6 @@ class BenchmarkRunner(unittest.TestCase):
         self.assertIn("rank-one array all-late length 10:", result.stdout)
         self.assertIn("chunks=1", result.stdout)
         self.assertIn("speedup", result.stdout)
-
-    def test_archived_native_runners_refuse_current_runtime(self):
-        for name in ("jit.py", "tiers.py", "native_heavy.py"):
-            with self.subTest(runner=name):
-                result = subprocess.run([sys.executable, str(ROOT / "bench/compare" / name)],
-                                        capture_output=True, text=True, timeout=30)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("requires the restored native-JIT runtime", result.stderr)
-                self.assertNotIn("median=", result.stdout)
 
     @unittest.skipUnless((ROOT / "c/bo").exists(), "c/bo is not built")
     def test_collatz_variants_across_execution_modes(self):

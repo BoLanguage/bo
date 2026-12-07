@@ -235,7 +235,7 @@ static inline void trim(Machine *m) {
 static Frame *push_code_with_inlining(Machine *m, Val lst, int inline_enabled) {
     List *l = as_list(lst);
     if (!l->len) return NULL;
-    int use_inliner = inline_enabled && m->optimize_instrs && !m->stepping &&
+    int use_inliner = inline_enabled && m->optimize_instrs && m->inline_defs && !m->stepping &&
                       !m->step_cold && !m->handling;
     int rebuild = !l->code || l->code->epoch != m->epoch ||
                   (use_inliner && !l->code->inline_enabled);
@@ -3666,6 +3666,7 @@ void machine_init(Machine *m) {
     m->root = stack_lookup(m, list_of1(from_op(as_list(str_list(ROOT_NAME)))), 1);
     m->data = m->root;
     m->optimize_instrs = !getenv("BO_NO_OP_OPTIMIZATIONS");
+    m->inline_defs = !getenv("BO_NO_INLINE");
     m->private_ops = !getenv("BO_NO_PRIVATE");
     m->epoch++;
 }

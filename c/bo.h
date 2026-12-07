@@ -214,6 +214,7 @@ struct Machine {
     struct { List *selector; Stack *stack; } selector_cache[SELECTOR_CACHE_SIZE];
     uint64_t selector_cache_gc;
     int optimize_instrs;
+    int inline_defs; /* 0: guarded inlining off, other specializations kept (BO_NO_INLINE) */
     uint32_t cur_file; /* id of the file whose load is running (0: none), see file_id */
     int private_ops; /* 0: `__` ops of source files are ordinary public ops (BO_NO_PRIVATE) */
     char *home;        /* the directory that holds include/: the last place a relative include path is looked up; may be NULL */

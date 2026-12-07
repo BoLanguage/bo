@@ -29,13 +29,20 @@ def main():
                         help="workload to run; repeat to select multiple (default: all)")
     parser.add_argument("--compare-generic", action="store_true",
                         help="compare optimized operations with BO_NO_OP_OPTIMIZATIONS")
+    parser.add_argument("--compare-no-inline", action="store_true",
+                        help="compare guarded inlining with BO_NO_INLINE")
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error("--repeat must be positive")
     binaries = [path.resolve() for path in (args.binary or [ROOT / "c/bo"])]
 
+    modes = ["specialized"]
+    if args.compare_no_inline:
+        modes.append("no-inline")
+    if args.compare_generic:
+        modes.append("generic")
     configs = [(binary, mode) for binary in binaries
-               for mode in (("specialized", "generic") if args.compare_generic else (None,))]
+               for mode in (modes if len(modes) > 1 else (None,))]
     for name in args.workload or EXPECTED:
         expected = EXPECTED[name]
         timings = [[] for _ in configs]
@@ -46,8 +53,11 @@ def main():
                 env = os.environ.copy()
                 if mode:
                     env.pop("BO_NO_OP_OPTIMIZATIONS", None)
+                    env.pop("BO_NO_INLINE", None)
                     if mode == "generic":
                         env["BO_NO_OP_OPTIMIZATIONS"] = "1"
+                    elif mode == "no-inline":
+                        env["BO_NO_INLINE"] = "1"
                 start = time.perf_counter()
                 result = subprocess.run([binary, HERE / f"{name}.bo"], cwd=ROOT, env=env,
                                         capture_output=True, text=True, timeout=120)

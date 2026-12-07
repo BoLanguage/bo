@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read for their banner and `--version`.
 
+## 0.8.2 (2026-12-07)
+
+- Added `BO_NO_INLINE=1` to the C runtime: it turns off guarded inlining only, keeping the other specializations (`BO_NO_OP_OPTIMIZATIONS=1` still turns off both), and `bench/compare/run.py --compare-no-inline` compares the two modes. Documented in `doc/machine.md`.
+- `doc/benchmarks.md` now has a table of the `bench/compare` microbenchmarks for the C runtime with and without inlining (and generic), Python/NumPy, and MATLAB: inlining makes loops and calls 3.3-5.2 times faster, within 1.1-1.35 times of CPython on scalar code.
+- Cleaned up `bench/`: removed the archived native-JIT/AOT experiments (`bench/aot/`, `bench/EXECUTION_EXPERIMENTS.md`, `compare/jit.py`, `tiers.py`, `native_heavy.*`), which needed a runtime that no longer exists, the one-off `compare/migration.py` and `compare/micro.py` probes, the loose `bench/fib.bo`, `native.bo`, and `lists.bo` (covered by `bench/compare`), and the tests of the removed runners. They remain in the git history.
+
 ## 0.8.1 (2026-12-07)
 
 - Optimization (in `bench/guarded_inlining.md`):

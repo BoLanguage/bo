@@ -12,12 +12,15 @@ BINARY = ROOT / "c" / "bo"
 
 @unittest.skipUnless(BINARY.exists(), "c/bo is not built")
 class OperationSpecializations(unittest.TestCase):
-    def run_mode(self, source, generic, inline_stats=False):
+    def run_mode(self, source, generic, inline_stats=False, no_inline=False):
         env = os.environ.copy()
         env.pop("BO_NO_OP_OPTIMIZATIONS", None)
         env.pop("BO_INLINE_STATS", None)
+        env.pop("BO_NO_INLINE", None)
         if generic:
             env["BO_NO_OP_OPTIMIZATIONS"] = "1"
+        if no_inline:
+            env["BO_NO_INLINE"] = "1"
         if inline_stats:
             env["BO_INLINE_STATS"] = str(int(inline_stats))
         with tempfile.TemporaryDirectory() as directory:
@@ -59,6 +62,21 @@ class OperationSpecializations(unittest.TestCase):
             with self.subTest(counter=name):
                 self.assertGreater(int(counters[name]), 0)
         self.assertIn("guard_fallbacks", counters)
+
+    def test_no_inline_keeps_results_and_expands_nothing(self):
+        source = ('"include/std.bo" () INCLUDE '
+                  '(1 +) (succ) PUSH (succ succ) (f) PUSH 0 (dup 100 <) (f) loop')
+        inlined = self.run_mode(source, False, inline_stats=True)
+        called = self.run_mode(source, False, inline_stats=True, no_inline=True)
+        self.assertEqual(called[0], 0, called[2])
+        self.assertEqual((inlined[1], inlined[3]), (called[1], called[3]))
+        sites = []
+        for result in (inlined, called):
+            report = next(line for line in result[2].splitlines()
+                          if line.startswith("BO_INLINE_STATS "))
+            sites.append(int(dict(f.split("=", 1) for f in report.split()[1:])["inline_sites"]))
+        self.assertGreater(sites[0], 0)
+        self.assertEqual(sites[1], 0)
 
     def test_inline_telemetry_reports_why_sites_stay_calls(self):
         size = " ".join(["0"] * 33)
