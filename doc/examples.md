@@ -51,7 +51,7 @@ The examples use only the standard library: for example `say`, `sum`, ranges wit
 | `13-parallel.bo` | ordered isolated workers, multi-value results, named-stack isolation, nesting, worker-error handling |
 | `14-bobo.bo` | the mascot drawn as text from a run-length encoded picture (palette lookup with `nth`, `loop`, `foreach`); defines `bobo` and shows it |
 | `15-breeze-hash.bo` | a tribute to Breeze: running code represented as numbers and lists with a `#` operator |
-| `16-constraints.bo` | constraint programming with `include/constraint.bo`: domains, `#=` and friends, `alldiff`, `label`, `solutions`, `delay`; map colouring, SEND + MORE = MONEY, the zebra puzzle |
+| `16-constraints.bo` | constraint programming with `include/constraint.bo`: domains, `#=` and friends, `alldiff`, `atmost`, `label`, `solutions`, `delay`, `minimize`/`maximize`, `requirement` and `conflict`; map colouring, SEND + MORE = MONEY, the zebra puzzle |
 | `17-timing.bo` | the clocks of `TIME`: `walltime`, `now`, `cputime`, `since`, nested `tic`/`toc` timers and `timeit` |
 | `18-chess.bo` | a chess game played at the prompt with the full rules, against another person or against Bo (`1 play`, a small computer player that looks two half-moves ahead; `0 play` lets it play itself), and famous games to replay; ops defined by computed names (the squares), the board as an array, shown as a coloured table where `display-html` exists (the playground) and as text elsewhere |
 

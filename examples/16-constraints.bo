@@ -30,6 +30,32 @@
 consistent say
 (N) label say
 
+;---- counting: four meetings on day 1 or 2, two of them on day 1
+"meetings" problem
+(M1 M2 M3 M4) 1 2 : setdomain
+(M1 M2 M3 M4) 1 2 atmost                      ; at most 2 on day 1
+(M1 1 = M2 1 = + M3 1 = + M4 1 = +) (2) #>=   ; at least 2: = makes it generic
+(M1 M2 M3 M4) solutions len say               ; 6 ways to pick two of the four
+
+;---- which requirements conflict: modules to release in 2 sprints
+"release" problem
+(Core Auth Billing UI) 1 4 : setdomain
+"at most 2 sprints" ((Core Auth Billing UI) (1 2) #in) requirement
+"Core before Auth" ((Core) (Auth) #<) requirement
+"Core before Billing" ((Core) (Billing) #<) requirement
+"UI needs Auth" ((Auth) (UI) #<) requirement
+(Billing) (UI) #=                    ; outside requirement: named by its program
+requirements 5 nth apply say         ; ((Billing) (UI) #=)
+consistent say
+conflict (apply says) foreach        ; a minimal set of requirements that conflict
+
+;---- the best solution: two numbers summing to 12 with the largest product
+"best" problem
+(X Y) 0 9 : setdomain
+(X Y +) (12) #=
+(X Y) (X Y *) maximize drop
+X Y pair say
+
 ;---- map colouring: neighbouring states of Australia get different colours
 "australia" problem
 (WA NT SA Q NSW V T) 1 3 : setdomain

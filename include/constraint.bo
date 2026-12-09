@@ -39,6 +39,43 @@ PUSH
 0 (__failed) set
 
 ; ---------------------------------------------------------------------------
+; the record of the problem, from which conflict rebuilds it
+;
+;   __decls    the declarations, as programs such as ((X Y) (0 1 2) setdomain)
+;   __cons     the constraints, as lists (g S): the requirement g and the program S
+;   __groups   the name of each requirement g, at depth g
+;   __cg       the requirement being posted (0: none, each constraint is its own)
+
+0 (__cg) set
+0 (__replaying) set
+
+;__src: save the program that posts a constraint, to record it once posted (L R (op) -- L R)
+    ((__o) PUSH 2dup pair (__o) POP consr (__srcs) PUSH)
+    (__src)
+PUSH
+
+;__decl: record the declaration S, unless the problem is being rebuilt (S --)
+    (__replaying (drop) ((__decls) PUSH) branch)
+    (__decl)
+PUSH
+
+;__rec: record the constraint S in the current requirement, or in a new one named by S, unless the problem is being rebuilt (S --)
+    (
+    __replaying
+    (drop)
+    (
+      __cg 0 =
+      (dup (__groups) PUSH (__groups) DEPTH)
+      (__cg)
+      branch
+      swap pair (__cons) PUSH
+    )
+    branch
+    )
+    (__rec)
+PUSH
+
+; ---------------------------------------------------------------------------
 ; delayed goals
 
 ;__var: make V a variable that goals can wait on ((V) --)
@@ -152,6 +189,7 @@ PUSH
 
 ;setdomain ( L D -- ) declare each op of the list L as a variable of the problem, with the domain D: a list of integers, in any order; a variable the problem already has, or a declaration before any problem, raises Domain-Error with data ((V) name)
     (
+    (setdomain) __src
     __normdom swap
     (
       (dup ".dom" __aux EXISTS (__pname) DEPTH 0 = or)
@@ -161,12 +199,14 @@ PUSH
     )
     foreach
     () = (1 (__failed) set) when
+    (__srcs) POP __decl
     )
     (setdomain)
 PUSH
 
 ;#in ( L D -- ) constrain each variable of the list L to take a value of the list of integers D
     (
+    (#in) __src
     __normdom
     __failed
     (2drop)
@@ -180,6 +220,7 @@ PUSH
       foreach drop
     )
     branch
+    (__srcs) POP __rec
     )
     (#in)
 PUSH
@@ -325,8 +366,19 @@ PUSH
     (__vterm)
 PUSH
 
+;__linel: whether the element of unit u can be part of a linear expression: a number, a variable, + - or * (u -- 0|1)
+    (
+    dup unittype
+    dup 0 = (2drop 1)
+    (2 = (dup ".dom" __aux EXISTS over (+) = or over (-) = or swap (*) = or) (drop 0) branch)
+    branch
+    )
+    (__linel)
+PUSH
+
 ;__linearize: the term of the expression Q; any failure on the way means that it is not linear (__Nonlinear) (Q -- t)
     (
+    dup (__linel not) filter () = not (() (__Nonlinear) throw) when
     dup __varsof (__lv) set
     (__symop) map
     (__lv) TOP (dup __vterm swap PUSH) foreach
@@ -494,32 +546,32 @@ PUSH
 
 
 ;#= ( L R -- ) constrain the expressions L and R, quotations such as (X) or (2 X * 1 +), to have equal values
-    (0 (=) __rel)
+    ((#=) __src 0 (=) __rel (__srcs) POP __rec)
     (#=)
 PUSH
 
 ;#\= ( L R -- ) constrain the expressions L and R, quotations such as (X) or (2 X * 1 +), to have different values
-    (2 (= not) __rel)
+    ((#\=) __src 2 (= not) __rel (__srcs) POP __rec)
     (#\=)
 PUSH
 
 ;#<= ( L R -- ) constrain the value of the expression L to be at most that of R
-    (1 (<=) __rel)
+    ((#<=) __src 1 (<=) __rel (__srcs) POP __rec)
     (#<=)
 PUSH
 
 ;#< ( L R -- ) constrain the value of the expression L to be less than that of R
-    ((1 -) append 1 (<=) __rel)
+    ((#<) __src (1 -) append 1 (<=) __rel (__srcs) POP __rec)
     (#<)
 PUSH
 
 ;#>= ( L R -- ) constrain the value of the expression L to be at least that of R
-    (swap 1 (<=) __rel)
+    ((#>=) __src swap 1 (<=) __rel (__srcs) POP __rec)
     (#>=)
 PUSH
 
 ;#> ( L R -- ) constrain the value of the expression L to be greater than that of R
-    (swap (1 -) append 1 (<=) __rel)
+    ((#>) __src swap (1 -) append 1 (<=) __rel (__srcs) POP __rec)
     (#>)
 PUSH
 
@@ -538,13 +590,51 @@ PUSH
     (__pAll)
 PUSH
 
+;alldiff ( L -- ) constrain the variables of the list L to take pairwise different values
     (
+    dup unit (alldiff) consr (__srcs) PUSH
     __failed
     (drop)
     (__handles dup unit (__pAll) consr swap __post)
     branch
+    (__srcs) POP __rec
     )
     (alldiff)
+PUSH
+
+; ---------------------------------------------------------------------------
+; atmost: count the variables fixed to a value
+
+;__pAtmost: at most n of the variables of H have the value v (v n H --)
+    (
+    (__aH) set (__an) set (__av) set
+    (__aH) TOP (apply __dom dup len 1 = swap 1 nth apply __av = and) filter len
+    dup __an > (__fail) when
+    __an =
+    (
+      (__aH) TOP
+      (apply dup __dom len 1 > (dup __dom (apply __av = not) filter __narrow) (drop) branch)
+      foreach
+    )
+    when
+    )
+    (__pAtmost)
+PUSH
+
+;atmost ( L v n -- ) constrain at most n of the variables of the list L to take the value v
+    (
+    2 pick unit 2 pick unit consr over unit consr (atmost) consr (__srcs) PUSH
+    __failed
+    (drop 2drop)
+    (
+      rot __handles dup (__lh) set
+      -rot pair swap unit consr (__pAtmost) consr
+      (__lh) TOP __post
+    )
+    branch
+    (__srcs) POP __rec
+    )
+    (atmost)
 PUSH
 
 ; ---------------------------------------------------------------------------
@@ -629,16 +719,161 @@ PUSH
     (solutions)
 PUSH
 
-;problem ( S -- ) start the problem named by the string S, which every model needs: forget the variables, constraints and waiting goals of the previous problem and unbind the values the solver gave them
+;__clear: forget the variables, constraints and waiting goals of the problem and unbind its values, keeping its name and its record (--)
     (
-    dup islist not (unit (Type-Error) throw) when
-    dup () = (unit (Domain-Error) throw) when
     (__vars) SNAPSHOT
     (apply dup __D DELETE dup __C DELETE __V ".waits" __aux DELETE) foreach
     ((__binds) DEPTH 0 >) ((__binds) POP POP drop) loop
     (__vars) CLEAR (__trail) CLEAR (__queue) CLEAR
     0 (__failed) set
+    )
+    (__clear)
+PUSH
+
+;problem ( S -- ) start the problem named by the string S, which every model needs: forget the variables, constraints and waiting goals of the previous problem and unbind the values the solver gave them
+    (
+    dup islist not (unit (Type-Error) throw) when
+    dup () = (unit (Domain-Error) throw) when
+    __clear
+    (__decls) CLEAR (__cons) CLEAR (__groups) CLEAR (__srcs) CLEAR
+    0 (__cg) set
     (__pname) set
     )
     (problem)
+PUSH
+
+; ---------------------------------------------------------------------------
+; requirements and conflicts
+
+;requirement ( S Q -- ... ) run the program Q: the constraints it posts form one requirement named by the string S, which conflict reports as a whole; inside another requirement, Q joins the outer one
+    (
+    swap dup islist not (unit (Type-Error) throw) when
+    __cg 0 =
+    (
+      (__groups) PUSH (__groups) DEPTH (__cg) set
+      (apply 0 (__cg) set) (0 (__cg) set rethrow) catch
+    )
+    (drop apply)
+    branch
+    )
+    (requirement)
+PUSH
+
+;requirements ( -- R ) the requirements of the problem in the order they were posted: the name of each, or for a constraint posted outside requirement, the program that posted it, such as ((A) (B) #<)
+    ((__groups) SNAPSHOT)
+    (requirements)
+PUSH
+
+;__rebuild: rebuild the problem from its declarations and the constraints of the requirements whose numbers are in G (G --)
+    (
+    (__keep) set
+    __clear
+    1 (__replaying) set
+    (
+      (__decls) SNAPSHOT (apply apply) foreach
+      (__cons) SNAPSHOT
+      (apply dup 1 nth (__keep) TOP in (2 nth apply apply) (drop) branch)
+      foreach
+      0 (__replaying) set
+    )
+    (0 (__replaying) set rethrow)
+    catch
+    )
+    (__rebuild)
+PUSH
+
+;__allreqs: the numbers of all the requirements (-- G)
+    (1 (__groups) DEPTH :)
+    (__allreqs)
+PUSH
+
+;__quiet: run Q, which posts constraints, without recording them (Q --)
+    (
+    1 (__replaying) set
+    (apply 0 (__replaying) set) (0 (__replaying) set rethrow) catch
+    )
+    (__quiet)
+PUSH
+
+;__savewaits: set aside the goals waiting on each variable, which a rebuild forgets (--)
+    (
+    (__wsaved) CLEAR
+    (__vars) SNAPSHOT (apply __V dup ".waits" __aux SNAPSHOT pair (__wsaved) PUSH) foreach
+    )
+    (__savewaits)
+PUSH
+
+;__restorewaits: make the goals set aside wait again on their variables (--)
+    (
+    (__wsaved) SNAPSHOT
+    (apply dup 1 nth apply ".waits" __aux swap 2 nth apply (apply over PUSH) foreach drop)
+    foreach
+    (__wsaved) CLEAR
+    )
+    (__restorewaits)
+PUSH
+
+;__feasible: whether the problem has a solution with only the requirements whose numbers are in G (G -- 0|1)
+    (__rebuild (__vars) SNAPSHOT (apply __V) map label)
+    (__feasible)
+PUSH
+
+;conflict ( -- C ) a minimal set of requirements that cannot hold together, as listed by requirements: dropping any one of them leaves a problem with a solution; () if the problem has a solution, or if its declarations alone have none. It solves the problem once without each requirement in turn, then rebuilds it whole: goals still waiting are kept, but values found by label are forgotten
+    (
+    __savewaits
+    __allreqs (__allg) set
+    (__allg) TOP __feasible
+    (())
+    (
+      (__allg) TOP (__mus) set
+      (__allg) TOP
+      (
+        apply (__g) set
+        (__mus) TOP (apply __g = not) filter
+        dup __feasible (drop) ((__mus) set) branch
+      )
+      foreach
+      (__mus) TOP ((__groups) SNAPSHOT swap apply nth) map
+    )
+    branch
+    (__allg) TOP __rebuild
+    __restorewaits
+    )
+    (conflict)
+PUSH
+
+; ---------------------------------------------------------------------------
+; optimization: branch and bound, by rebuilding the problem with a tighter bound
+
+;minimize ( L E -- 0|1 ) search a solution for the variables of the list L that gives the expression E, a quotation over those variables such as (X Y +), its smallest value: leave 1 and bind the variables, or leave 0 if there is no solution. Each better solution rebuilds the problem with a tighter bound, as conflict does: goals still waiting on delay are kept, values found by an earlier label are forgotten, and the bound is not a requirement
+    (
+    (__mE) set (__mL) set
+    __savewaits
+    __allreqs __rebuild
+    (__mL) TOP label
+    (
+      (__mE) TOP apply (__best) set
+      1 (__more) set
+      (__more)
+      (
+        __allreqs __rebuild
+        ((__mE) TOP __best unit #<) __quiet
+        (__mL) TOP label
+        ((__mE) TOP apply (__best) set) (0 (__more) set) branch
+      )
+      loop
+      __allreqs __rebuild
+      __restorewaits
+      ((__mE) TOP __best unit #=) __quiet
+      (__mL) TOP label
+    )
+    (__allreqs __rebuild __restorewaits 0)
+    branch
+    )
+    (minimize)
+PUSH
+
+;maximize ( L E -- 0|1 ) search a solution for the variables of the list L that gives the expression E its largest value, as minimize does
+    ((0) swap append (-) append minimize)
+    (maximize)
 PUSH

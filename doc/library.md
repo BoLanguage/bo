@@ -110,11 +110,18 @@ The encoding preserves structural equality and canonicalizes signed zero. It is 
 | `#>=` | derived | `( L R -- )` | constrain the value of the expression L to be at least that of R |
 | `#\=` | derived | `( L R -- )` | constrain the expressions L and R, quotations such as (X) or (2 X * 1 +), to have different values |
 | `#in` | derived | `( L D -- )` | constrain each variable of the list L to take a value of the list of integers D |
+| `alldiff` | derived | `( L -- )` | constrain the variables of the list L to take pairwise different values |
+| `atmost` | derived | `( L v n -- )` | constrain at most n of the variables of the list L to take the value v |
+| `conflict` | derived | `( -- C )` | a minimal set of requirements that cannot hold together, as listed by requirements: dropping any one of them leaves a problem with a solution; () if the problem has a solution, or if its declarations alone have none. It solves the problem once without each requirement in turn, then rebuilds it whole: goals still waiting are kept, but values found by label are forgotten |
 | `consistent` | derived | `( -- 0\|1 )` | 1 while no constraint of the problem was found impossible, 0 after; once 0, later constraints are ignored, label leaves 0 and solutions () |
 | `delay` | derived | `( G -- ... )` | run the program G now or, if it needs a variable that is not bound yet, as soon as that variable is bound (the partial effect of the first attempt on the stack is undone) |
 | `getdomain` | derived | `( V -- D )` | the current domain of the variable selected by V |
 | `label` | derived | `( L -- 0\|1 )` | search a solution for the variables of the list L, smallest domain first: leave 1 and bind every variable whose value is determined, or leave 0 if there is no solution |
+| `maximize` | derived | `( L E -- 0\|1 )` | search a solution for the variables of the list L that gives the expression E its largest value, as minimize does |
+| `minimize` | derived | `( L E -- 0\|1 )` | search a solution for the variables of the list L that gives the expression E, a quotation over those variables such as (X Y +), its smallest value: leave 1 and bind the variables, or leave 0 if there is no solution. Each better solution rebuilds the problem with a tighter bound, as conflict does: goals still waiting on delay are kept, values found by an earlier label are forgotten, and the bound is not a requirement |
 | `problem` | derived | `( S -- )` | start the problem named by the string S, which every model needs: forget the variables, constraints and waiting goals of the previous problem and unbind the values the solver gave them |
+| `requirement` | derived | `( S Q -- ... )` | run the program Q: the constraints it posts form one requirement named by the string S, which conflict reports as a whole; inside another requirement, Q joins the outer one |
+| `requirements` | derived | `( -- R )` | the requirements of the problem in the order they were posted: the name of each, or for a constraint posted outside requirement, the program that posted it, such as ((A) (B) #<) |
 | `setdomain` | derived | `( L D -- )` | declare each op of the list L as a variable of the problem, with the domain D: a list of integers, in any order; a variable the problem already has, or a declaration before any problem, raises Domain-Error with data ((V) name) |
 | `solutions` | derived | `( L -- S )` | every solution, as a list of the values of the variables of L in order (() if there is none); the problem is left as it was |
 

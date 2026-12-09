@@ -2,6 +2,16 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). While the major number is 0 the language is unstable: a minor bump may change the language, a patch bump only fixes or optimizes. The current version lives in the `VERSION` file (`NUMBER DATE`), which the C build and the Python REPL read for their banner and `--version`.
 
+## Unreleased
+
+- `include/constraint.bo` (see `doc/constraint.md`):
+  - Added `conflict`, which explains a problem without a solution: it leaves a minimal set of requirements that cannot hold together, found by solving the problem again without each one in turn. Added `requirement` (`"name" (program) requirement`), which groups the constraints a program posts into one requirement with a name, and `requirements`, which lists them in order; a constraint posted outside `requirement` is its own requirement, named by the program that posted it. To rebuild the problem, the library now records each declaration and constraint as the program that posted it, and `problem` forgets them.
+  - Added `minimize` and `maximize` (`( L E -- 0|1 )`): branch and bound over an expression, rebuilding the problem with a tighter bound after each solution.
+  - Added `atmost` (`( L v n -- )`): at most `n` of the variables of `L` take the value `v`, with its own propagator. Scheduling 10 tasks in steps of capacity 2 took 7 s with a counting expression and takes 45 ms with `atmost`.
+  - Fixed expressions that use other ops, such as the count `(A 1 = B 1 = +)`, being taken for linear expressions: running them on symbolic sums did not fail, so `=` compared two sums and the constraint became a constant, often always true, and was silently not enforced. An expression is now linear only if it holds numbers, variables, `+`, `-` and `*`; anything else goes to the generic propagator, as documented.
+  - `alldiff` now has a doc comment, so it is listed in `doc/library.md`.
+  - `examples/16-constraints.bo` shows counting, a conflict and an optimum.
+
 ## 0.8.2 (2026-12-07)
 
 - Added `BO_NO_INLINE=1` to the C runtime: it turns off guarded inlining only, keeping the other specializations (`BO_NO_OP_OPTIMIZATIONS=1` still turns off both), and `bench/compare/run.py --compare-no-inline` compares the two modes. Documented in `doc/machine.md`.
